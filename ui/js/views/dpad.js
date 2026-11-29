@@ -23,7 +23,7 @@ import {
   vectorToJog,
   zeroVector,
 } from "../core/direction.js";
-import { exec, httpGet, httpPost } from "../core/transport.js";
+import { execChecked, httpGet, httpPost } from "../core/transport.js";
 import { nativeGamepads, startNativeGamepadSource } from "../core/gamepad-source.js";
 
 const GAMEPAD_POLL_MS = 80;
@@ -252,18 +252,26 @@ async function confirmIdle(timeoutMs = 600) {
 }
 
 async function runMoveLoop(token) {
+  let failures = 0;
   while (active && active.token === token && !stopRequested) {
     const step = continuousStep(active.vector, active.feed);
     if (!step.command) break;
     try {
-      await exec(step.command);
+      await execChecked(step.command);
+      failures = 0;
     } catch {
-      await exec("G90").catch(() => {});
+      await execChecked("G90").catch(() => {});
+      // The first command after connecting can race the CAN background read;
+      // retry once, but do not loop forever on a real soft-limit error.
+      if (active && active.token === token && failures++ < 1) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        continue;
+      }
       if (active?.token === token) active = null;
       status("点动失败", "bad");
       return;
     }
-    await exec("G90").catch(() => {});
+    await execChecked("G90").catch(() => {});
     if (!active || active.token !== token || stopRequested) return;
     await new Promise((resolve) => setTimeout(resolve, step.durationMs));
   }
