@@ -1,5 +1,4 @@
 import { state, subscribe } from "../core/store.js";
-import { stateParts } from "../core/parsers.js";
 import { maxFeedForAxes } from "../core/drivers.js";
 import {
   clampFeed,
@@ -28,7 +27,6 @@ import { getStatus, httpGet, httpPost, jogStart, jogStop } from "../core/transpo
 import { nativeGamepads, startNativeGamepadSource } from "../core/gamepad-source.js";
 
 const GAMEPAD_POLL_MS = 80;
-const SOFT_MARGIN_MM = 0.001;
 
 const $ = (id) => document.getElementById(id);
 
@@ -157,74 +155,61 @@ function layoutHasAxes(vector) {
   return ["X", "Y", "Z"].every((axis) => !vector[axis] || layout.axes.includes(axis));
 }
 
-function mposValue(mpos, axis) {
-  const index = { X: 0, Y: 1, Z: 2 }[axis];
-  const parts = String(mpos || "").split(",");
-  const value = Number(parts[index]);
-  return Number.isFinite(value) ? value : null;
-}
 
-// Compute the remaining distance to the configured soft/travel bound.  The
-// command is sized so a lost JogCancel stops at the bound instead of moving
-// a fixed extra distance.  Axes already at their bound are dropped.
-function continuousStep(vector, feed, mpos = "--") {
+// Software no longer imposes position limits.  The firmware is the single
+// authority for soft limits and endstops; we only build a short relative jog
+// segment so a lost JogCancel cannot run to the physical travel end.
+function continuousStep(vector, feed) {
   const filtered = zeroVector();
   const distances = [];
   for (const axis of ["X", "Y", "Z"]) {
     const sign = vector[axis];
     if (!sign) continue;
-    const travel = Number(state.driverLayout?.axisTravel?.[axis]);
-    const soft = state.driverLayout?.axisSoft?.[axis] || {};
-    const hasSoft = Number.isFinite(Number(soft.max)) && Number.isFinite(Number(soft.min));
-    if (!hasSoft) {
-      // No firmware soft limit to stop a lost JogCancel; use the old bounded
-      // segment rather than running to the physical travel end.
-      distances.push(axis === "Z" ? 5 : 25);
-      filtered[axis] = sign;
-      continue;
-    }
-    const upper = Number(soft.max);
-    const lower = Number(soft.min);
-    const pos = mposValue(mpos, axis);
-    if (pos == null) {
-      distances.push(axis === "Z" ? 5 : 25);
-      filtered[axis] = sign;
-      continue;
-    }
-    const target = sign > 0 ? upper : lower;
-    const available = sign > 0 ? target - pos : pos - target;
-    if (available > SOFT_MARGIN_MM) {
-      distances.push(available - SOFT_MARGIN_MM);
-      filtered[axis] = sign;
-    }
+    distances.push(axis === "Z" ? 5 : 25);
+    filtered[axis] = sign;
   }
   if (!distances.length) return { command: "", durationMs: 0 };
   const distance = Math.min(...distances);
-  const durationMs = Math.max(300, (distance / (feed / 60)) * 1000);
+  // A multi-axis $J moves along the vector, so its path length is
+  // distance * sqrt(activeAxes); using the single-axis distance would rearm
+  // too early and queue blocks faster than the planner can finish them.
+  const activeAxes = Object.values(filtered).filter((value) => Boolean(value)).length;
+  const pathDistance = distance * Math.sqrt(Math.max(1, activeAxes));
+  const durationMs = Math.max(300, (pathDistance / (feed / 60)) * 1000 + 150);
   return {
     command: vectorToJog(filtered, Number(distance.toFixed(3)), feed),
     durationMs,
   };
 }
 
-// Describe why a jog request produced no movement.  Prefer naming the axis,
-// direction and configured bound instead of the old generic message.
-function boundaryMessage(vector, mpos = "--") {
-  const hits = [];
-  for (const axis of ["X", "Y", "Z"]) {
-    const sign = vector[axis];
-    if (!sign) continue;
-    const soft = state.driverLayout?.axisSoft?.[axis] || {};
-    if (!Number.isFinite(Number(soft.max)) || !Number.isFinite(Number(soft.min))) continue;
-    const pos = mposValue(mpos, axis);
-    if (pos == null) continue;
-    const target = sign > 0 ? Number(soft.max) : Number(soft.min);
-    const available = sign > 0 ? target - pos : pos - target;
-    if (available <= SOFT_MARGIN_MM) {
-      hits.push(`${axis}${sign > 0 ? "+" : "-"} 已到${sign > 0 ? "上限" : "下限"} ${target.toFixed(3)}`);
-    }
-  }
-  return hits.length ? hits.join("，") : "已到软限位/行程边界";
+
+function scheduleContinuousSegment(token, step) {
+  clearRearm();
+  if (!active || active.token !== token || stopRequested || stopPending) return;
+  // Schedule after the segment has actually finished; a short cap queues
+  // dozens of blocks and makes stop/rearm unreliable.
+  const delay = Math.max(80, step.durationMs + 40);
+  rearmTimer = setTimeout(() => {
+    rearmTimer = null;
+    void serialized(async () => {
+      if (!active || active.token !== token || stopRequested || stopPending) return;
+      try {
+        const next = continuousStep(active.vector, active.feed);
+        if (!next.command) return;
+        await jogStart(next.command);
+        // A newer direction/release owns the live stream now; do not send a
+        // stop here or it can cancel the new segment.
+        if (!active || active.token !== token) return;
+        scheduleContinuousSegment(token, next);
+      } catch (e) {
+        if (active?.token === token) {
+          active = null;
+          await jogStop().catch(() => {});
+        }
+        status(`连续点动失败: ${String(e)}`, "bad");
+      }
+    }).catch(() => {});
+  }, delay);
 }
 
 function clearRearm() {
@@ -249,7 +234,7 @@ function scheduleStopRetry() {
   if (stopRetryTimer) return;
   stopRetryTimer = setTimeout(() => {
     stopRetryTimer = null;
-    if (stopPending) void stopContinuous("重试停止");
+    if (stopPending) void stopContinuous("重试停止", null, false);
   }, 1000);
 }
 
@@ -279,7 +264,7 @@ function statusIsReady(text) {
 async function machineSnapshot() {
   try {
     const snapshot = await getStatus();
-    return { ready: statusIsReady(snapshot.state), mpos: stateParts(snapshot.state).mpos };
+    return { ready: statusIsReady(snapshot.state) };
   } catch {
     return { ready: false, mpos: "--" };
   }
@@ -310,8 +295,7 @@ async function doStartContinuous(vector, source, feed, rearm = false) {
     status("缺少轴配置", "bad");
     return;
   }
-  let step = continuousStep(vector, feed, "--");
-  let snapshotMpos = "--";
+  let step = continuousStep(vector, feed);
   if (active) {
     const stopped = await doStopContinuous("切换方向或输入源");
     if (!stopped) return;
@@ -342,8 +326,7 @@ async function doStartContinuous(vector, source, feed, rearm = false) {
         status("机器不在 Idle，连续点动已拒绝", "bad");
         return;
       }
-      step = continuousStep(vector, feed, snapshot.mpos);
-      snapshotMpos = snapshot.mpos;
+      step = continuousStep(vector, feed);
       if (revision !== inputRevision) {
         active = null;
         return;
@@ -351,7 +334,7 @@ async function doStartContinuous(vector, source, feed, rearm = false) {
     }
     if (!step.command) {
       active = null;
-      status(boundaryMessage(vector, snapshotMpos), "warn2");
+      status("无可用运动轴", "warn2");
       return;
     }
     if (stopRequested) {
@@ -364,6 +347,7 @@ async function doStartContinuous(vector, source, feed, rearm = false) {
       return;
     }
     status(`${source} ${vectorLabel(vector)} · 持续移动中`, "ok");
+    scheduleContinuousSegment(token, step);
   } catch (e) {
     // A failed start may still have a long jog in flight; use the same
     // stop/confirm/retry path as a normal release instead of a single raw
@@ -442,8 +426,10 @@ function clearPendingStart(source = null) {
   if (!source || pendingStart.source === source) pendingStart = null;
 }
 
-function stopContinuous(reason = "松开", owner = null) {
-  inputRevision += 1;
+function stopContinuous(reason = "松开", owner = null, bumpRevision = true) {
+  // A stop retry is not a new operator input; bumping the generation here
+  // would invalidate the direction queued while the previous stop confirms.
+  if (bumpRevision) inputRevision += 1;
   // A no-handle poll or another input source must not cancel a start that
   // belongs to the current source.
   if (!owner || active?.source === owner) stopRequested = true;
@@ -825,7 +811,12 @@ export function initDirectionControls() {
       lastGamepadButton = null;
       analogGamepadDirection = null;
       analogStickDirection = null;
-      void stopContinuous("设备断开");
+      // No live link means no stop acknowledgement is possible; drop the
+      // retry timer instead of keeping a 1 Hz background retry forever.
+      clearStopRetry();
+      stopPending = false;
+      stopRequested = false;
+      active = null;
       if (enabled) status("设备未连接", "bad");
     } else if (enabled) {
       status("方向键已启用", "ok");

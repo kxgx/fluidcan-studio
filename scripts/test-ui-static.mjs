@@ -298,8 +298,9 @@ console.log("static UI tests: PASS");
   const html = fs.readFileSync(path.join(root, "ui/index.html"), "utf8");
   assert.ok(html.includes("control-main") && html.includes("control-dpad"), "control cards need mobile classes");
   assert.ok(html.includes('class="hdr-status"'), "header status group missing");
-  assert.ok(html.includes("lumenG28(") && html.includes("lumenMotion("), "Lumen G28/motion wiring missing");
-  assert.ok(app.includes("lumenG28") && app.includes("lumenMotion"), "Lumen G28/motion app export missing");
+  assert.ok(html.includes("lumenG28("), "Lumen G28 wiring missing");
+  assert.ok(html.includes("motionPanel") && html.includes("motionHostLumen"), "shared motion panel wiring missing");
+  assert.ok(app.includes("lumenG28") && app.includes("mountMotionPanel"), "Lumen G28/shared motion app wiring missing");
   assert.ok(app.includes("lumenConfigured"), "Lumen config gate wiring missing");
   assert.ok(app.includes('lumenConfigured: Boolean(configMap && configMap.lumen'), "Lumen config success path missing");
   const configView = fs.readFileSync(path.join(root, "ui/js/views/config.js"), "utf8");
@@ -312,7 +313,7 @@ console.log("static UI tests: PASS");
   const html = fs.readFileSync(path.join(root, "ui/index.html"), "utf8");
   assert.ok(html.includes('id="view-lumen"'), "Lumen view missing");
   assert.ok(html.includes('data-view="lumen"'), "Lumen nav missing");
-  for (const id of ["lumenTestRows", "lumenVac1", "lumenVac2", "lumenOut", "lumenJogAxis"]) {
+  for (const id of ["lumenTestRows", "lumenVac1", "lumenVac2", "lumenOut"]) {
     assert.ok(html.includes(`id="${id}"`), `Lumen element ${id} missing`);
   }
   const app = fs.readFileSync(path.join(root, "ui/js/app.js"), "utf8");

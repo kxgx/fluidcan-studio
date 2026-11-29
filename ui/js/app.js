@@ -10,7 +10,7 @@ import { resolveConnectTarget, scanMessage, scannedAddress } from "./core/sessio
 import { parseConfigMap } from "./core/yconfig.js";
 import { parseDriverLayout } from "./core/drivers.js";
 import { readLimitsOnce, stopLimitTest, toggleLimitTest } from "./views/limits.js";
-import { clearLumenOut, initLumen, lumenG28, lumenJog, lumenMotion, readVacuum, runLumenReadOnlyTests, setLumenLed, setLumenOutput } from "./views/lumen.js";
+import { clearLumenOut, lumenG28, readVacuum, runLumenReadOnlyTests, setLumenLed, setLumenOutput } from "./views/lumen.js";
 import { initDirectionControls, stopDirectionJog } from "./views/dpad.js";
 
 const $ = (id) => document.getElementById(id);
@@ -160,6 +160,34 @@ async function loadDriverLayout() {
   }
 }
 
+// The main motion card is one DOM instance shared by the motion view and the
+// Lumen test area.  Moving it (instead of cloning IDs/logic) guarantees that
+// jog, zero and quick-command behaviour can never diverge between the two.
+function mountMotionPanel(name) {
+  const panel = $("motionPanel");
+  if (!panel) return;
+  if (name === "lumen") {
+    const host = $("motionHostLumen");
+    if (host && host.dataset.confirmBound !== "1") {
+      host.dataset.confirmBound = "1";
+      host.addEventListener("click", (event) => {
+        const button = event.target.closest("button");
+        if (!button) return;
+        const text = String(button.textContent || "").trim();
+        if (!text || /查询状态|清空/.test(text)) return;
+        if (!confirm(`Lumen 动作：${text}？\n\n运动/执行机构会动作，请确认安全范围。`)) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+        }
+      }, true);
+    }
+    host?.appendChild(panel);
+  } else if (name === "control") {
+    const dpad = $("controlDpadCard");
+    if (dpad?.parentNode) dpad.parentNode.insertBefore(panel, dpad);
+  }
+}
+
 function showView(name) {
   document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
   document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("active", b.dataset.view === name));
@@ -170,7 +198,7 @@ function showView(name) {
     stopLimitTest();
     stopDirectionJog();
   }
-  if (name === "lumen") initLumen();
+  mountMotionPanel(name);
 }
 
 // Discovery flow: only fills the scan picker (and the address input when
@@ -503,7 +531,6 @@ async function run(kind, fn) {
 
 async function boot() {
   initDirectionControls();
-  initLumen();
   $("clock").textContent = new Date().toLocaleString();
   setInterval(() => {
     $("clock").textContent = new Date().toLocaleString();
@@ -601,9 +628,7 @@ Object.assign(window, {
   readVacuum: (side) => run("lumen", () => readVacuum(side)),
   setLumenOutput: (p, on) => run("lumen", () => setLumenOutput(p, on)),
   setLumenLed: (preset) => run("lumen", () => setLumenLed(preset)),
-  lumenJog: (sign) => run("lumen", () => lumenJog(sign)),
   lumenG28: (axes) => run("lumen", () => lumenG28(axes)),
-  lumenMotion: (command) => run("lumen", () => lumenMotion(command)),
   loadConfig: () => run("config", loadConfig),
   saveConfig: () => run("config", saveConfig),
   loadCanConfig: () => run("can", loadCanConfig),

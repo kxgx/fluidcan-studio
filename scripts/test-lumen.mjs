@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { LUMEN_OUTPUTS, g28Command, ledCommand, motionCommand, outputCommand, parseVacuum, supportsLumenG28, vacuumCommands } from "../ui/js/views/lumen.js";
+import { LUMEN_OUTPUTS, g28Command, ledCommand, outputCommand, parseVacuum, supportsLumenG28, vacuumCommands } from "../ui/js/views/lumen.js";
 
 assert.equal(LUMEN_OUTPUTS.length, 4);
 assert.deepEqual(vacuumCommands(1), [
@@ -31,8 +31,4 @@ assert.equal(g28Command(""), "G28");
 assert.equal(g28Command("X"), "G28 X");
 assert.equal(g28Command("xy"), "G28 XY");
 assert.throws(() => g28Command("XA"), /X\/Y\/Z/);
-assert.equal(motionCommand("?"), "?");
-assert.equal(motionCommand("m114"), "M114");
-assert.equal(motionCommand("$x"), "$X");
-assert.throws(() => motionCommand("G0 X10"), /不支持/);
 console.log("lumen tests: PASS");
