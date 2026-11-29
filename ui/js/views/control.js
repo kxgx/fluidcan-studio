@@ -121,7 +121,7 @@ export async function jog(direction) {
   // Use the same G0/G1 positioning path as OpenPnP; $J has different
   // position/cancel semantics on this controller.
   try {
-    await sendCommand(`G91 G0 ${axis}${direction * distance} F${feed}`);
+    await sendCommand(`G91 G1 ${axis}${direction * distance} F${feed}`);
   } finally {
     await sendCommand("G90").catch(() => {});
   }

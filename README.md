@@ -6,7 +6,7 @@ Rust + Tauri 的 FluidNC CAN 调试、控制、配置与固件安装工具，面
 
 ![桌面 GUI](docs/gui.png)
 
-当前版本：`studio-v0.9.0`
+当前版本：`studio-v0.9.1`
 
 ## 功能
 
@@ -22,7 +22,7 @@ Rust + Tauri 的 FluidNC CAN 调试、控制、配置与固件安装工具，面
 - **共享运动控制面板**：运动控制卡片只保留一份 DOM，在运动控制页与 Lumen 测试区之间切换复用；软件不再用软限位/位置下限拦截点动，限位交给固件
 - **LumenPnP 页**：只读兼容测试、VAC1/VAC2 M260/M261 真空读取、P0-P3 泵阀确认开关、M150 灯光、X/Y/Z/A/B 相对点动、G28 全部/单轴回零测试（需要 `can-v0.2.36+` 且 config.yaml 含 `lumen:` 段；否则拒绝）
 - **移动端竖屏/横屏**：不锁定方向；顶部按连接/扫描分组换行，竖屏导航两行、卡片单列、方向键首屏优先；横屏保持可读双栏/窄屏单列，全视图无横向页面溢出
-- **方向键 / 手柄连续控制**：默认关闭的虚拟 D-pad、键盘方向键（可选 WASD）、物理手柄和虚拟摇杆；Windows/Linux/macOS 使用 Rust 原生手柄后端，Android 使用原生 InputDevice 桥，浏览器使用 Web Gamepad 回退；←→ X、↑↓ Y、PageUp/PageDown 或 LB/RB Z，支持按住任意多轴组合；按住连续移动、松开立即 JogCancel，速度滑杆上限随 config.yaml 的轴速度上限自动变化
+- **方向键 / 手柄连续控制**：默认关闭的虚拟 D-pad、键盘方向键（可选 WASD）、物理手柄和虚拟摇杆；Windows/Linux/macOS 使用 Rust 原生手柄后端，Android 使用原生 InputDevice 桥，浏览器使用 Web Gamepad 回退；←→ X、↑↓ Y、PageUp/PageDown 或 LB/RB Z，支持按住任意多轴组合；按住按 G1 小步连续移动、松开停止，速度滑杆上限随 config.yaml 的轴速度上限自动变化
 - **限位开关测试（只读）**：轮询 `?` 状态中的 `Pn:` 触发位，配合 config.yaml 里的 limit_all/neg/pos 引脚显示各轴触发/释放，不会自动移动电机
 - 配置：读取/编辑/上传 `config.yaml`，上传前 YAML 语法检查
 - 远程仓库 OTA：从 GitHub Releases 读取 `can-vX.Y.Z`，固件安装页只让用户选择 WiFi / NoWiFi，Flash/PSRAM 由设备 `$I` 自动识别并选择对应结构化 zip；`can-v0.2.16+` 自动提取 `OTA/firmware.bin`；GitHub API 限流时回退 `releases.atom`
@@ -178,8 +178,8 @@ dist/FluidCAN-Studio-android-arm64.apk
 触发：
 
 ```powershell
-git tag studio-v0.9.0
-git push origin studio-v0.9.0
+git tag studio-v0.9.1
+git push origin studio-v0.9.1
 ```
 
 依赖的 Actions 使用当前最新大版本，包括：
@@ -359,14 +359,14 @@ PUT /api/settings       # { jog_max_feed: >=1（未设置时取固件 config 轴
 
 运动控制页的方向控制默认关闭，勾选“启用方向控制”后才生效；设备未连接时只显示等待，不会发送命令。
 
-连续控制使用**长距离 `$J`** + FluidNC 实时 `0x85` JogCancel：按下开始，松开/失焦/切页立即取消；速度由方向控制卡的滑杆选择，上限按 X/Y/Z 配置自动取最小值。一次按住只发一条长 jog，不再每 0.6 秒重发短段；X/Y/Z 可以任意组合。长 jog 距离按轴行程做上限；网络断线时设备最多跑完该段。HTTP 模式经后端常驻 Telnet 实时通道（设备 23 端口）发送，串口模式直接写串口。
+连续控制使用 **G1 1mm 小步循环**：按住连续发送，松开/失焦/切页停止；速度由方向控制卡的滑杆选择，上限按 X/Y/Z 配置自动取最小值。X/Y/Z 可以任意组合。松开时最多残留当前 1mm 小步；不使用 `$J`/0x85。HTTP 模式经后端 /command 发送，串口模式经 /serial/exec 发送。
 
-- 虚拟 D-pad：按住连续移动，松开 JogCancel。
+- 虚拟 D-pad：按住 G1 小步连续移动，松开停止。
 - 键盘：方向键；可选 WASD。按住连续移动，松开停止；输入框获得焦点时不拦截。
 - 物理手柄：标准 Gamepad API（仅 standard mapping），D-pad 按下/摇杆方向持续移动，回中停止。
 - 虚拟手柄：屏幕摇杆，拖动持续移动，松手停止。
 - 方向：←/→ X，↑/↓ Y，PageUp/PageDown Z；手柄 D-pad 相同，LB/RB 控 Z；左摇杆和虚拟摇杆控 X/Y，按住多轴可组合。
-- 所有来源统一使用 `$J=G21G91...` 长 jog；按下时只发一次，松开发送实时 `0x85` JogCancel。X/Y/Z 可同时组合，长 jog 按轴行程截断；不会自动回零或使能。默认关闭且在未连接时不发送。
+- 所有来源统一使用 `G91 G1` 1mm 小步；松开停止，并恢复 `G90`。X/Y/Z 可同时组合；不会自动回零或使能。默认关闭且在未连接时不发送。
 
 ## 限位开关测试（只读）
 

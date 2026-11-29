@@ -91,6 +91,25 @@ export async function jogStop() {
 
 // Best-effort cancel for pagehide.  sendBeacon/keepalive gives the request a
 // chance to leave the page even if the document is being torn down.
+export function g90Beacon() {
+  const body = JSON.stringify({ command: "G90" });
+  const path = mode === "serial" ? "/api/serial/exec" : "/api/command";
+  try {
+    if (typeof navigator !== "undefined" && navigator.sendBeacon) {
+      navigator.sendBeacon(path, new Blob([body], { type: "application/json" }));
+      return;
+    }
+    void fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+      keepalive: true,
+    }).catch(() => {});
+  } catch {
+    /* page is going away */
+  }
+}
+
 export function jogStopBeacon() {
   const body = JSON.stringify({ mode });
   try {

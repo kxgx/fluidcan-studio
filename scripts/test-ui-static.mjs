@@ -186,8 +186,8 @@ assert.ok(
   dpadView.includes("keyboardDirection") && (dpadView.includes("gamepadButtonDirection") && dpadView.includes("gamepadStickDirection")) && dpadView.includes("stickDirection"),
   "direction input sources missing",
 );
-assert.ok(dpadView.includes("G91 G0"), "direction controls must use G0 moves");
-assert.ok(dpadView.includes("runMoveLoop") && dpadView.includes("G90"), "continuous G0 move loop missing");
+assert.ok(dpadView.includes("G91 G1"), "direction controls must use G1 moves");
+assert.ok(dpadView.includes("runMoveLoop") && dpadView.includes("G90"), "continuous G1 move loop missing");
 assert.ok(app.includes("stopDirectionJog"), "leaving the control view must cancel continuous jog");
 const libJog = fs.readFileSync(path.join(root, "src/lib.rs"), "utf8");
 assert.ok(libJog.includes('route("/jog/start"') && libJog.includes('route("/jog/stop"'), "backend jog endpoints missing");

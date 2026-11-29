@@ -23,7 +23,7 @@ import {
   vectorToJog,
   zeroVector,
 } from "../core/direction.js";
-import { execChecked, httpGet, httpPost } from "../core/transport.js";
+import { execChecked, getStatus, g90Beacon, httpGet, httpPost } from "../core/transport.js";
 import { nativeGamepads, startNativeGamepadSource } from "../core/gamepad-source.js";
 
 const GAMEPAD_POLL_MS = 80;
@@ -173,7 +173,7 @@ function continuousStep(vector, feed) {
   }
   if (!axes.length) return { command: "", durationMs: 0 };
   return {
-    command: `G91 G0 ${axes.join(" ")} F${feed}`,
+    command: `G91 G1 ${axes.join(" ")} F${feed}`,
     durationMs: Math.max(60, (MOVE_STEP_MM / (feed / 60)) * 1000),
   };
 }
@@ -252,21 +252,13 @@ async function confirmIdle(timeoutMs = 600) {
 }
 
 async function runMoveLoop(token) {
-  let failures = 0;
   while (active && active.token === token && !stopRequested) {
     const step = continuousStep(active.vector, active.feed);
     if (!step.command) break;
     try {
       await execChecked(step.command);
-      failures = 0;
     } catch {
       await execChecked("G90").catch(() => {});
-      // The first command after connecting can race the CAN background read;
-      // retry once, but do not loop forever on a real soft-limit error.
-      if (active && active.token === token && failures++ < 1) {
-        await new Promise((resolve) => setTimeout(resolve, 250));
-        continue;
-      }
       if (active?.token === token) active = null;
       status("点动失败", "bad");
       return;
@@ -290,6 +282,17 @@ async function doStartContinuous(vector, source, feed) {
   if (active) {
     active = null;
     ++jogToken;
+  } else {
+    try {
+      const snapshot = await getStatus();
+      if (!/^<Idle/.test(String(snapshot?.state || "").trim())) {
+        status("机器忙", "warn2");
+        return;
+      }
+    } catch {
+      status("状态读取失败", "bad");
+      return;
+    }
   }
   const token = ++jogToken;
   active = { vector: { ...vector }, source, feed, token };
@@ -308,6 +311,7 @@ async function doStopContinuous(reason = "松开", owner = null) {
   active = null;
   ++jogToken;
   stopRequested = false;
+  await execChecked("G90").catch(() => {});
   status("已停止", "ok");
   return true;
 }
@@ -686,6 +690,7 @@ export function initDirectionControls() {
   });
   window.addEventListener("pagehide", () => {
     pendingStart = null;
+    g90Beacon();
     void stopContinuous("页面关闭");
   });
   window.addEventListener("gamepadconnected", () => {
@@ -697,7 +702,10 @@ export function initDirectionControls() {
     void stopContinuous("手柄断开", "手柄");
     gamepadStatus("手柄：未连接");
   });
+  let wasConnected = state.connected;
   subscribe(() => {
+    if (state.connected && !wasConnected) void execChecked("G90").catch(() => {});
+    wasConnected = state.connected;
     if (state.driverLayout !== lastLayout) {
       lastLayout = state.driverLayout;
       syncFeedInputs();
