@@ -89,6 +89,26 @@ export async function jogStop() {
   });
 }
 
+// Best-effort cancel for pagehide.  sendBeacon/keepalive gives the request a
+// chance to leave the page even if the document is being torn down.
+export function jogStopBeacon() {
+  const body = JSON.stringify({ mode });
+  try {
+    if (typeof navigator !== "undefined" && navigator.sendBeacon) {
+      navigator.sendBeacon("/api/jog/stop", new Blob([body], { type: "application/json" }));
+      return;
+    }
+    void fetch("/api/jog/stop", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+      keepalive: true,
+    }).catch(() => {});
+  } catch {
+    /* page is going away */
+  }
+}
+
 // Execute one FluidNC console command through the active transport.
 export async function execRaw(command) {
   if (mode === "serial") {

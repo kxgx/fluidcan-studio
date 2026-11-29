@@ -23,7 +23,7 @@ import {
   vectorToJog,
   zeroVector,
 } from "../core/direction.js";
-import { getStatus, httpGet, httpPost, jogStart, jogStop } from "../core/transport.js";
+import { getStatus, httpGet, httpPost, jogStart, jogStop, jogStopBeacon } from "../core/transport.js";
 import { nativeGamepads, startNativeGamepadSource } from "../core/gamepad-source.js";
 
 const GAMEPAD_POLL_MS = 80;
@@ -151,66 +151,31 @@ function applyFeedLimit() {
 
 function layoutHasAxes(vector) {
   const layout = state.driverLayout;
-  if (!layout || !Array.isArray(layout.axes) || !layout.axes.length) return true;
+  if (!layout || !Array.isArray(layout.axes) || !layout.axes.length) return false;
   return ["X", "Y", "Z"].every((axis) => !vector[axis] || layout.axes.includes(axis));
 }
 
 
 // Software no longer imposes position limits.  The firmware is the single
-// authority for soft limits and endstops; we only build a short relative jog
-// segment so a lost JogCancel cannot run to the physical travel end.
+// authority for soft limits and endstops; send one relative jog for the travel
+// span and stop it with a realtime JogCancel.
 function continuousStep(vector, feed) {
   const filtered = zeroVector();
-  const distances = [];
+  let maxTravel = 0;
   for (const axis of ["X", "Y", "Z"]) {
     const sign = vector[axis];
     if (!sign) continue;
-    distances.push(axis === "Z" ? 5 : 25);
     filtered[axis] = sign;
+    const travel = Number(state.driverLayout?.axisTravel?.[axis]);
+    if (Number.isFinite(travel) && travel > maxTravel) maxTravel = travel;
   }
-  if (!distances.length) return { command: "", durationMs: 0 };
-  const distance = Math.min(...distances);
-  // A multi-axis $J moves along the vector, so its path length is
-  // distance * sqrt(activeAxes); using the single-axis distance would rearm
-  // too early and queue blocks faster than the planner can finish them.
-  const activeAxes = Object.values(filtered).filter((value) => Boolean(value)).length;
-  const pathDistance = distance * Math.sqrt(Math.max(1, activeAxes));
-  const durationMs = Math.max(300, (pathDistance / (feed / 60)) * 1000 + 150);
-  return {
-    command: vectorToJog(filtered, Number(distance.toFixed(3)), feed),
-    durationMs,
-  };
+  if (vectorIsZero(filtered)) return { command: "" };
+  // Follow the FluidNC WebUI model: send one long relative jog and let a
+  // single JogCancel stop it.  The firmware soft limits clamp the target.
+  const distance = Math.max(1, maxTravel || 25);
+  return { command: vectorToJog(filtered, Number(distance.toFixed(3)), feed) };
 }
 
-
-function scheduleContinuousSegment(token, step) {
-  clearRearm();
-  if (!active || active.token !== token || stopRequested || stopPending) return;
-  // Schedule after the segment has actually finished; a short cap queues
-  // dozens of blocks and makes stop/rearm unreliable.
-  const delay = Math.max(80, step.durationMs + 40);
-  rearmTimer = setTimeout(() => {
-    rearmTimer = null;
-    void serialized(async () => {
-      if (!active || active.token !== token || stopRequested || stopPending) return;
-      try {
-        const next = continuousStep(active.vector, active.feed);
-        if (!next.command) return;
-        await jogStart(next.command);
-        // A newer direction/release owns the live stream now; do not send a
-        // stop here or it can cancel the new segment.
-        if (!active || active.token !== token) return;
-        scheduleContinuousSegment(token, next);
-      } catch (e) {
-        if (active?.token === token) {
-          active = null;
-          await jogStop().catch(() => {});
-        }
-        status(`连续点动失败: ${String(e)}`, "bad");
-      }
-    }).catch(() => {});
-  }, delay);
-}
 
 function clearRearm() {
   if (rearmTimer) {
@@ -247,11 +212,11 @@ function clearStopRetry() {
 
 function canMove() {
   if (!enabled) {
-    status("方向键未启用", "warn2");
+    status("未启用", "warn2");
     return false;
   }
   if (!state.connected) {
-    status("设备未连接", "bad");
+    status("未连接", "bad");
     return false;
   }
   return true;
@@ -284,141 +249,102 @@ async function confirmIdle(timeoutMs = 600) {
   }
 }
 
-async function doStartContinuous(vector, source, feed, rearm = false) {
-  const revision = inputRevision;
+async function doStartContinuous(vector, source, feed) {
   if (!canMove() || vectorIsZero(vector)) return;
   if (!(feed > 0)) {
-    status("速度必须大于 0", "bad");
+    status("速度无效", "bad");
     return;
   }
   if (!layoutHasAxes(vector)) {
     status("缺少轴配置", "bad");
     return;
   }
-  let step = continuousStep(vector, feed);
+  const revision = inputRevision;
   if (active) {
-    const stopped = await doStopContinuous("切换方向或输入源");
-    if (!stopped) return;
-    // A newer input arrived while the switch stop was confirming; the latest
-    // vector will be started/replayed, never this stale one.
+    // Standard jogging: cancel the active jog and start the new direction
+    // immediately.  Do not wait for Idle and do not queue a second segment.
+    active = null;
+    ++jogToken;
+    clearRearm();
+    clearFeedRestart();
+    try {
+      await jogStop();
+    } catch {
+      status("停止失败", "bad");
+      return;
+    }
     if (revision !== inputRevision) return;
+  }
+  const step = continuousStep(vector, feed);
+  if (!step.command) {
+    status("无可用轴", "warn2");
+    return;
+  }
+  if (stopRequested) {
+    stopRequested = false;
+    return;
   }
   const token = ++jogToken;
   active = { vector: { ...vector }, source, feed, token };
   stopPending = false;
-  clearRearm();
-  status(`${source} ${vectorLabel(vector)} · ${Math.round(feed)} mm/min`, "warn2");
+  status(`移动中 ${vectorLabel(vector)}`, "ok");
   try {
-    // Do not queue a jog behind homing/cycle/alarm.  This also makes the
-    // start/stop intent abortable while the status query is in flight.
-    let ready = true;
-    if (!rearm) {
-      const snapshot = await machineSnapshot();
-      ready = snapshot.ready;
-      if (jogToken !== token || !active || active.token !== token) return;
-      if (stopRequested) {
-        active = null;
-        status("已松开，未启动", "warn2");
-        return;
-      }
-      if (!ready) {
-        active = null;
-        status("机器不在 Idle，连续点动已拒绝", "bad");
-        return;
-      }
-      step = continuousStep(vector, feed);
-      if (revision !== inputRevision) {
-        active = null;
-        return;
-      }
-    }
-    if (!step.command) {
-      active = null;
-      status("无可用运动轴", "warn2");
-      return;
-    }
-    if (stopRequested) {
-      active = null;
-      return;
-    }
     await jogStart(step.command);
     if (jogToken !== token || !active || active.token !== token) {
       await jogStop().catch(() => {});
       return;
     }
-    status(`${source} ${vectorLabel(vector)} · 持续移动中`, "ok");
-    scheduleContinuousSegment(token, step);
-  } catch (e) {
-    // A failed start may still have a long jog in flight; use the same
-    // stop/confirm/retry path as a normal release instead of a single raw
-    // JogCancel that can be ignored before the jog starts.
-    if (active?.token === token) {
-      await doStopContinuous("点动启动失败");
-    } else {
+    // A release that happened while /jog/start was in flight must cancel
+    // immediately, even though the queued stop will follow.
+    if (stopRequested) {
+      active = null;
       await jogStop().catch(() => {});
+      return;
     }
-    status(`方向键失败: ${String(e)}`, "bad");
+  } catch {
+    if (active?.token === token) active = null;
+    await jogStop().catch(() => {});
+    status("点动失败", "bad");
   }
 }
 
 async function doStopContinuous(reason = "松开", owner = null) {
   if (owner && active?.source !== owner) return true;
-  if (!active && !stopPending) return true;
-  const saved = active;
+  if (!active) {
+    stopRequested = false;
+    return true;
+  }
   active = null;
   ++jogToken;
   clearRearm();
   clearFeedRestart();
-  stopPending = true;
+  stopPending = false;
+  const token = jogToken;
   try {
     await jogStop();
-    const idle = await confirmIdle();
-    if (!idle) {
-      // 0x85 is write-only over the live link; do not claim a confirmed stop
-      // until the controller actually reports Idle.
-      stopPending = true;
-      scheduleStopRetry();
-      status(`${reason} · 停止已发送，状态未确认`, "warn2");
-      return false;
-    }
-    stopPending = false;
     stopRequested = false;
-    clearStopRetry();
-    status(`${reason} · 已停止`, "ok");
-    const pending = pendingStart;
-    pendingStart = null;
-    if (pending && enabled && state.connected) {
-      // Replay after the lock is released, only if the same input generation
-      // is still current and the window is still focused/visible.  A blur,
-      // page hide, disconnect or newer input must never restart old motion.
-      setTimeout(() => {
-        if (pending.revision !== inputRevision) return;
-        if (typeof document !== "undefined" && (document.hidden || !document.hasFocus())) return;
-        void startContinuous(pending.vector, pending.source, pending.feed, pending.options);
-      }, 0);
-    }
+    status("已停止", "ok");
+    // 0x85 is fire-and-forget.  Repeat it once if no new direction started;
+    // harmless when the machine is already Idle.
+    setTimeout(() => {
+      if (jogToken === token && !active) void jogStop().catch(() => {});
+    }, 300);
     return true;
-  } catch (e) {
-    active = saved;
-    stopPending = true;
-    scheduleStopRetry();
-    status(`停止失败: ${String(e)}，正在重试`, "bad");
+  } catch {
+    stopRequested = false;
+    status("停止失败", "bad");
+    setTimeout(() => {
+      if (jogToken === token && !active) void jogStop().catch(() => {});
+    }, 300);
     return false;
   }
 }
 
-function startContinuous(vector, source, feed = currentFeed(), options = {}) {
+function startContinuous(vector, source, feed = currentFeed()) {
   inputRevision += 1;
-  if (stopPending) {
-    // Remember only the latest input.  The old vector must never be replayed
-    // after the operator has already released one of the axes.
-    pendingStart = { vector: { ...vector }, source, feed, options, revision: inputRevision };
-    status("停止确认中，暂不启动", "warn2");
-    return Promise.resolve({ skipped: true });
-  }
   stopRequested = false;
   clearStopRetry();
-  return serialized(() => doStartContinuous(vector, source, feed, Boolean(options.rearm)));
+  return serialized(() => doStartContinuous(vector, source, feed));
 }
 
 function clearPendingStart(source = null) {
@@ -427,11 +353,7 @@ function clearPendingStart(source = null) {
 }
 
 function stopContinuous(reason = "松开", owner = null, bumpRevision = true) {
-  // A stop retry is not a new operator input; bumping the generation here
-  // would invalidate the direction queued while the previous stop confirms.
   if (bumpRevision) inputRevision += 1;
-  // A no-handle poll or another input source must not cancel a start that
-  // belongs to the current source.
   if (!owner || active?.source === owner) stopRequested = true;
   return serialized(() => doStopContinuous(reason, owner));
 }
@@ -466,7 +388,7 @@ function setEnabled(next) {
     resetStickVisual();
     pendingStart = null;
     void stopContinuous("禁用");
-    status("方向键未启用", "warn2");
+    status("未启用", "warn2");
   } else {
     startGamepadPoll();
     status(state.connected ? "方向键已启用" : "等待连接设备", state.connected ? "ok" : "warn2");
@@ -536,7 +458,8 @@ function applyVirtualPresses() {
     // that queued start aborts instead of running after the finger is released.
     clearPendingStart("虚拟");
     clearPendingStart("虚拟手柄");
-    void stopContinuous("虚拟松开");
+    void stopContinuous("虚拟松开", "虚拟");
+    if (virtualStickPointer === null) void stopContinuous("虚拟手柄松开", "虚拟手柄");
     return;
   }
   const source = virtualStickPointer ? "虚拟手柄" : "虚拟";
@@ -647,8 +570,9 @@ function pollGamepad() {
     if (active?.source === "手柄") void stopContinuous("摇杆回中", "手柄");
     return;
   }
+  if (active && active.source !== "手柄") return;
   const key = vectorLabel(vector);
-  if (key !== lastGamepadButton || active?.source !== "手柄") {
+  if (key !== lastGamepadButton || !active) {
     lastGamepadButton = key;
     analogGamepadDirection = key;
     void startContinuous(vector, "手柄");
@@ -790,6 +714,7 @@ export function initDirectionControls() {
   });
   window.addEventListener("pagehide", () => {
     pendingStart = null;
+    jogStopBeacon();
     void stopContinuous("页面关闭");
   });
   window.addEventListener("gamepadconnected", () => {
@@ -817,7 +742,7 @@ export function initDirectionControls() {
       stopPending = false;
       stopRequested = false;
       active = null;
-      if (enabled) status("设备未连接", "bad");
+      if (enabled) status("未连接", "bad");
     } else if (enabled) {
       status("方向键已启用", "ok");
     }

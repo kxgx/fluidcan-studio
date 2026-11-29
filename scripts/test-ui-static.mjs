@@ -197,7 +197,8 @@ assert.ok(dpadView.includes("pointerup") && dpadView.includes("pointercancel"), 
 assert.ok(dpadView.includes('addEventListener("blur"'), "blur stop handler missing");
 assert.ok(dpadView.includes("visibilitychange") && dpadView.includes("pagehide"), "visibility/pagehide stop handlers missing");
 assert.ok(dpadView.includes("document.hasFocus") && dpadView.includes("resetGamepadHold"), "gamepad focus guard missing");
-assert.ok(dpadView.includes("rearmTimer") && dpadView.includes("stopPending"), "rearm/stop retry state missing");
+assert.ok(!dpadView.includes("scheduleContinuousSegment"), "segmented rearm must not return");
+  assert.ok(html.includes("dpad-status-row"), "motion status needs a fixed row");
 assert.ok(html.includes('id="dpadFieldset" class="dpad-fieldset" disabled'), "direction controls must start disabled");
 assert.ok(app.includes("config.yaml："), "driver layout load must be logged");
 assert.ok(app.includes("applyAxisOptions"), "jog axis options must come from config.yaml");

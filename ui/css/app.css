@@ -6,6 +6,15 @@ header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 18px
 .grow{flex:1}input,select,textarea,button{font:inherit;color:var(--txt);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;outline:none}
 input:focus,textarea:focus,select:focus{border-color:var(--acc2)}button{cursor:pointer;transition:.15s}button:hover{border-color:var(--acc);color:#fff}button.primary{background:linear-gradient(135deg,#18b98f,#149bff);border:0;color:#04110e;font-weight:700}button.danger{border-color:#63313a;color:#ff9aa3}button.warn{border-color:#65502a;color:var(--warn)}
 .pill{font-size:12px;padding:4px 10px;border-radius:99px;border:1px solid var(--line);color:var(--dim)}.pill.ok{color:#04110e;background:var(--acc);border-color:var(--acc);font-weight:700}.pill.bad{color:#fff;background:#7a2830;border-color:#b23b48}.pill.warn2{color:#2a1a00;background:var(--warn);border-color:var(--warn)}
+/* Keep the motion status in a fixed single-line row so a long hint cannot
+   wrap into the speed controls on narrow phones. */
+.dpad-status-row { display: flex; align-items: center; min-height: 28px; margin: 4px 0; }
+#dpadStatus {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 84px; max-width: 100%; height: 24px; box-sizing: border-box;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
 .layout{display:flex;flex:1 1 auto;min-height:0;width:100%}nav{width:170px;flex:0 0 170px;border-right:1px solid var(--line);padding:12px 10px;background:#0d141c;overflow-y:auto;min-height:0}
 nav button{display:block;width:100%;text-align:left;margin:4px 0;border:0;background:transparent;color:var(--dim);padding:10px 12px;border-radius:8px}nav button.active{background:#162535;color:var(--acc);font-weight:700}
 main{flex:1;padding:18px;max-width:1500px;overflow-y:auto;min-height:0}.view{display:none}.view.active{display:block}
