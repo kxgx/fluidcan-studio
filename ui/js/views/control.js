@@ -118,7 +118,13 @@ export async function jog(direction) {
   const feed = cap ? Math.min(requested, cap) : requested;
   if (input) input.max = cap ? String(cap) : "";
   if (feed !== requested) log(`点动进给 ${requested} 超过配置上限 ${cap}，已按 ${feed} 发送`, "warn2");
-  await sendCommand(`$J=G91${axis}${direction * distance}F${feed}`);
+  // Use the same G0/G1 positioning path as OpenPnP; $J has different
+  // position/cancel semantics on this controller.
+  try {
+    await sendCommand(`G91 G0 ${axis}${direction * distance} F${feed}`);
+  } finally {
+    await sendCommand("G90").catch(() => {});
+  }
 }
 
 export async function sendConsole() {
