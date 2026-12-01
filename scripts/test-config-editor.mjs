@@ -159,4 +159,18 @@ assert.equal(validateConfigYaml(pdBase.replace("accel: 50", "accel: 201")).ok, f
 assert.equal(validateConfigYaml(pdBase.replace("sync_group: 0", "sync_group: 256")).ok, false);
 assert.equal(validateConfigYaml(pdBase.replace("status_poll_ms: 1000", "status_poll_ms: 60001")).ok, false);
 
+// C is a rotary axis; explicit 0 distance means default 360.
+const cAxis = "board: x\naxes:\n  c:\n    full_steps_per_rev: 200\n    microsteps: 256\n    max_speed_deg_per_min: 30000\n";
+assert.equal(validateConfigYaml(cAxis).ok, true);
+const cDerived = deriveAxis({ full_steps_per_rev: 200, microsteps: 256, distance_per_rev: 0, max_speed_deg_per_min: 30000 }, "c");
+assert.equal(cDerived.rotary, true);
+assert.equal(cDerived.distance, 360);
+assert.equal(cDerived.mechanicsComplete, true);
+const zeroSpeed = deriveAxis({ steps_per_mm: 320, max_speed_mm_per_min: 0, max_rate_mm_per_min: 800 }, "x");
+assert.equal(zeroSpeed.speed, 800);
+// CANopen node_id must be 0 or equal address.
+const co = "board: x\ncan:\n  driver: canopen\n  baud: 500000\n  rx_pin: gpio.15\n  tx_pin: gpio.16\naxes:\n  x:\n    steps_per_mm: 320\n    max_rate_mm_per_min: 800\n    max_travel_mm: 428\n    motor0:\n      pulloff_mm: 5\n      canopen:\n        address: 1\n        node_id: 1\n";
+assert.equal(validateConfigYaml(co).ok, true);
+assert.equal(validateConfigYaml(co.replace("node_id: 1", "node_id: 5")).ok, false);
+
 console.log("config editor tests: PASS");

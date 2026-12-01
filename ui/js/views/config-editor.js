@@ -8,9 +8,9 @@
 import { parseConfigMap } from "../core/yconfig.js";
 
 const $ = (id) => document.getElementById(id);
-const AXIS_ORDER = ["x", "y", "z", "a", "b"];
-const ROTARY = new Set(["a", "b"]);
-const AXIS_LABELS = { x: "X 轴", y: "Y 轴", z: "Z 轴", a: "A 轴", b: "B 轴" };
+const AXIS_ORDER = ["x", "y", "z", "a", "b", "c"];
+const ROTARY = new Set(["a", "b", "c"]);
+const AXIS_LABELS = { x: "X 轴", y: "Y 轴", z: "Z 轴", a: "A 轴", b: "B 轴", c: "C 轴" };
 
 function num(value) {
   const n = Number(value);
@@ -126,11 +126,14 @@ export function deriveAxis(axisNode, axisKey = "") {
   const full = num(node.full_steps_per_rev);
   const micro = num(node.microsteps);
   const rotary = ROTARY.has(String(axisKey).toLowerCase());
-  // Axis.cpp defaults a missing rotary distance to 360 degrees/rev.
-  const distance = num(node.distance_per_rev) ?? (rotary ? 360 : null);
+  // Axis.cpp treats distance_per_rev=0 as "not supplied"; rotary axes
+  // then default to 360 degrees/rev.
+  const distanceRaw = num(node.distance_per_rev);
+  const distance = distanceRaw > 0 ? distanceRaw : (rotary ? 360 : null);
   const speedKey = rotary ? "max_speed_deg_per_min" : "max_speed_mm_per_min";
   const accelKey = rotary ? "acceleration_deg_per_sec2" : "acceleration_mm_per_sec2";
-  const speed = num(node[speedKey]) ?? num(node.max_rate_mm_per_min);
+  let speed = num(node[speedKey]);
+  if (!(speed > 0)) speed = num(node.max_rate_mm_per_min);
   const explicitSteps = num(node.steps_per_mm);
   const mechanicsComplete = full > 0 && micro > 0 && distance > 0;
   const stepsPerUnit = mechanicsComplete ? (full * micro) / distance : explicitSteps;
@@ -521,6 +524,9 @@ export function validateConfigYaml(yaml) {
               const value = num(co[field]);
               if (value == null || value < min || value > max) errors.push(`${key}.motor${index}.canopen.${field} 超出范围`);
             }
+            const address = num(co.address) ?? 1;
+            const nodeId = num(co.node_id);
+            if (nodeId != null && nodeId !== 0 && nodeId !== address) errors.push(`${key}.motor${index}.canopen.node_id 必须为 0 或等于 address`);
           }
         }
       }
