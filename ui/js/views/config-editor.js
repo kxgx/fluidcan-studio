@@ -364,8 +364,7 @@ export function validateConfigYaml(yaml) {
     else {
       const keys = Object.keys(doc.axes).filter((key) => doc.axes[key] && typeof doc.axes[key] === "object");
       if (!keys.length) errors.push("axes 下没有轴");
-      let hasCanMotors = false;
-      if (doc.axes.homing_runs != null && (num(doc.axes.homing_runs) < 1 || num(doc.axes.homing_runs) > 5)) errors.push("axes.homing_runs 必须在 1..5");
+      if (doc.axes.homing_runs != null && (num(doc.axes.homing_runs) == null || num(doc.axes.homing_runs) < 1 || num(doc.axes.homing_runs) > 5)) errors.push("axes.homing_runs 必须在 1..5");
       for (const key of keys) {
         const axis = doc.axes[key] || {};
         const rotary = ROTARY.has(key.toLowerCase());
@@ -419,57 +418,62 @@ export function validateConfigYaml(yaml) {
         const axisMaxRate = (num(axis.max_speed_deg_per_min) > 0 || num(axis.max_speed_mm_per_min) > 0)
           ? (rotary ? num(axis.max_speed_deg_per_min) : num(axis.max_speed_mm_per_min))
           : num(axis.max_rate_mm_per_min);
-        {
-          const zdt = axis.motor0 && axis.motor0.zdt && typeof axis.motor0.zdt === "object" ? axis.motor0.zdt : null;
-          if (zdt) {
-            hasCanMotors = true;
-            for (const field of ["counts_per_step","counts_per_rev","speed_rpm","speed_margin_pct","accel","update_ms"]) {
-              if (zdt[field] != null && num(zdt[field]) == null) errors.push(`${key}.motor0.zdt.${field} 不是数字`);
+        for (let motorIndex = 0; motorIndex < 16; motorIndex += 1) {
+          const motor = axis[`motor${motorIndex}`];
+          if (!motor || typeof motor !== "object") continue;
+          const zdt = motor.zdt && typeof motor.zdt === "object" ? motor.zdt : null;
+          if (!zdt) continue;
+          const zprefix = `${key}.motor${motorIndex}.zdt`;
+          for (const field of ["counts_per_step","counts_per_rev","speed_rpm","speed_margin_pct","accel","update_ms"]) {
+            if (zdt[field] != null && num(zdt[field]) == null) errors.push(`${zprefix}.${field} 不是数字`);
+          }
+          const countsPerStep = num(zdt.counts_per_step) ?? 1;
+          if (zdt.counts_per_step != null && (countsPerStep < 0.000001 || countsPerStep > 1000000)) errors.push(`${zprefix}.counts_per_step 超出范围`);
+          let countsPerRev = num(zdt.counts_per_rev) || 0;
+          const derivedCounts = full > 0 && micro > 0 ? full * micro : 0;
+          if (countsPerRev !== 0 && (countsPerRev < 1 || countsPerRev > 1000000)) errors.push(`${zprefix}.counts_per_rev 超出范围`);
+          if (countsPerRev === 0) {
+            if (!derivedCounts) errors.push(`${zprefix} 需要 counts_per_rev 或完整机械参数`);
+            else {
+              countsPerRev = derivedCounts;
+              if (countsPerStep !== 1) errors.push(`${zprefix} 派生 counts_per_rev 时 counts_per_step 必须为 1`);
             }
-            const countsPerStep = num(zdt.counts_per_step) ?? 1;
-            let countsPerRev = num(zdt.counts_per_rev) || 0;
-            const derivedCounts = full > 0 && micro > 0 ? full * micro : 0;
-            if (countsPerRev !== 0 && (countsPerRev < 1 || countsPerRev > 1000000)) errors.push(`${key}.motor0.zdt.counts_per_rev 超出范围`);
-            if (countsPerRev === 0) {
-              if (!derivedCounts) errors.push(`${key}.motor0.zdt 需要 counts_per_rev 或完整机械参数`);
-              else {
-                countsPerRev = derivedCounts;
-                if (countsPerStep !== 1) errors.push(`${key}.motor0.zdt 派生 counts_per_rev 时 counts_per_step 必须为 1`);
-              }
-            } else if (derivedCounts) {
-              if (countsPerRev !== derivedCounts) errors.push(`${key}.motor0.zdt counts_per_rev 与机械参数不一致`);
-              if (countsPerStep !== 1) errors.push(`${key}.motor0.zdt 使用机械参数时 counts_per_step 必须为 1`);
-            }
-            if (num(zdt.speed_margin_pct) != null && (num(zdt.speed_margin_pct) < 0 || num(zdt.speed_margin_pct) > 100)) errors.push(`${key}.motor0.zdt.speed_margin_pct 必须在 0..100`);
-            const firmware = String(zdt.firmware || "Emm").toLowerCase();
-            const checksum = String(zdt.checksum || "6B").toUpperCase();
-            const speedSource = String(zdt.speed_source || "fixed").toLowerCase();
-            const mode = String(zdt.mode || "position_stream").toLowerCase();
-            const positionMode = String(zdt.position_mode || "relative_previous").toLowerCase();
-            if (!["emm", "x"].includes(firmware)) errors.push(`${key}.motor0.zdt.firmware 必须为 Emm 或 X`);
-            if (!["6B", "XOR", "CRC8"].includes(checksum)) errors.push(`${key}.motor0.zdt.checksum 必须为 6B/XOR/CRC8`);
-            if (!["fixed", "planner"].includes(speedSource)) errors.push(`${key}.motor0.zdt.speed_source 必须为 fixed/planner`);
-            if (speedSource === "planner" && firmware !== "emm") errors.push(`${key}.motor0.zdt speed_source=planner 需要 firmware Emm`);
-            if (mode !== "position_stream") errors.push(`${key}.motor0.zdt.mode 必须为 position_stream`);
-            if (positionMode !== "relative_previous") errors.push(`${key}.motor0.zdt.position_mode 必须为 relative_previous`);
-            const updateMs = num(zdt.update_ms);
-            if (updateMs != null && (updateMs < 2 || updateMs > 1000)) errors.push(`${key}.motor0.zdt.update_ms 超出范围`);
-            const zdtAccel = num(zdt.accel);
-            if (zdtAccel != null && (zdtAccel < -1 || zdtAccel > 65535)) errors.push(`${key}.motor0.zdt.accel 超出范围`);
-            if (zdtAccel != null && zdtAccel >= 0 && firmware === "emm" && zdtAccel > 255) errors.push(`${key}.motor0.zdt.accel Emm 必须在 0..255`);
-            if (countsPerRev > 0 && axisMaxRate > 0 && stepsPerUnit > 0) {
-              const requiredRpm = axisMaxRate * stepsPerUnit * countsPerStep / countsPerRev;
-              const speedRpm = num(zdt.speed_rpm) ?? 0;
-              const planner = speedSource === "planner";
-              const margin = num(zdt.speed_margin_pct) ?? 25;
-              if (speedRpm === 0) {
-                const autoRpm = requiredRpm * (planner ? (100 + margin) / 100 : 1.10);
-                if (autoRpm > 3000) errors.push(`${key}.motor0.zdt 自动 speed_rpm 需要 >3000 RPM`);
-              } else {
-                if (speedRpm > 3000) errors.push(`${key}.motor0.zdt.speed_rpm 超过 3000`);
-                if (speedRpm < requiredRpm) errors.push(`${key}.motor0.zdt.speed_rpm 低于轴最高速度需求`);
-                if (planner && requiredRpm * (100 + margin) / 100 > speedRpm) errors.push(`${key}.motor0.zdt.speed_rpm 未覆盖 planner margin`);
-              }
+          } else if (derivedCounts) {
+            if (countsPerRev !== derivedCounts) errors.push(`${zprefix}.counts_per_rev 与机械参数不一致`);
+            if (countsPerStep !== 1) errors.push(`${zprefix} 使用机械参数时 counts_per_step 必须为 1`);
+          }
+          if (num(zdt.speed_margin_pct) != null && (num(zdt.speed_margin_pct) < 0 || num(zdt.speed_margin_pct) > 100)) errors.push(`${zprefix}.speed_margin_pct 必须在 0..100`);
+          const firmware = String(zdt.firmware || "Emm").toLowerCase();
+          const checksum = String(zdt.checksum || "6B").toUpperCase();
+          const speedSource = String(zdt.speed_source || "fixed").toLowerCase();
+          const mode = String(zdt.mode || "position_stream").toLowerCase();
+          const positionMode = String(zdt.position_mode || "relative_previous").toLowerCase();
+          if (!["emm", "x"].includes(firmware)) errors.push(`${zprefix}.firmware 必须为 Emm 或 X`);
+          if (!["6B", "XOR", "CRC8"].includes(checksum)) errors.push(`${zprefix}.checksum 必须为 6B/XOR/CRC8`);
+          if (!["fixed", "planner"].includes(speedSource)) errors.push(`${zprefix}.speed_source 必须为 fixed/planner`);
+          if (speedSource === "planner" && firmware !== "emm") errors.push(`${zprefix} speed_source=planner 需要 firmware Emm`);
+          if (mode !== "position_stream") errors.push(`${zprefix}.mode 必须为 position_stream`);
+          if (positionMode !== "relative_previous") errors.push(`${zprefix}.position_mode 必须为 relative_previous`);
+          const updateMs = num(zdt.update_ms);
+          if (updateMs != null && (updateMs < 2 || updateMs > 1000)) errors.push(`${zprefix}.update_ms 超出范围`);
+          const zdtAccel = num(zdt.accel);
+          if (zdtAccel != null && (zdtAccel < -1 || zdtAccel > 65535)) errors.push(`${zprefix}.accel 超出范围`);
+          if (zdtAccel != null && zdtAccel >= 0) {
+            if (firmware === "emm" && zdtAccel > 255) errors.push(`${zprefix}.accel Emm 必须在 0..255`);
+            if (firmware === "x" && zdtAccel < 1) errors.push(`${zprefix}.accel X 必须在 1..65535`);
+          }
+          if (countsPerRev > 0 && axisMaxRate > 0 && stepsPerUnit > 0) {
+            const requiredRpm = axisMaxRate * stepsPerUnit * countsPerStep / countsPerRev;
+            const speedRpm = num(zdt.speed_rpm) ?? 0;
+            const planner = speedSource === "planner";
+            const margin = num(zdt.speed_margin_pct) ?? 25;
+            if (speedRpm === 0) {
+              const autoRpm = requiredRpm * (planner ? (100 + margin) / 100 : 1.10);
+              if (autoRpm > 3000) errors.push(`${zprefix} 自动 speed_rpm 需要 >3000 RPM`);
+            } else {
+              if (speedRpm > 3000) errors.push(`${zprefix}.speed_rpm 超过 3000`);
+              if (speedRpm < requiredRpm) errors.push(`${zprefix}.speed_rpm 低于轴最高速度需求`);
+              if (planner && requiredRpm * (100 + margin) / 100 > speedRpm) errors.push(`${zprefix}.speed_rpm 未覆盖 planner margin`);
             }
           }
         }
@@ -506,7 +510,7 @@ export function validateConfigYaml(yaml) {
     const canAxes = doc.axes && typeof doc.axes === "object" ? Object.values(doc.axes) : [];
     const hasCanMotor = canAxes.some((axis) => {
       if (!axis || typeof axis !== "object") return false;
-      return [0, 1, 2, 3].some((index) => {
+      return Array.from({ length: 16 }, (_, index) => index).some((index) => {
         const motor = axis[`motor${index}`];
         return motor && [motor.zdt, motor.pd42s1, motor.canopen].some((node) => node && typeof node === "object");
       });
@@ -516,7 +520,7 @@ export function validateConfigYaml(yaml) {
       const allowedBaud = [125000, 250000, 500000, 1000000];
       const allowedDrivers = ["zdt", "pd42s1", "canopen"];
       if (doc.can.baud != null && !allowedBaud.includes(Number(doc.can.baud))) errors.push("can.baud 必须为 125k/250k/500k/1M");
-      if (doc.can.driver != null && !allowedDrivers.includes(String(doc.can.driver))) errors.push("can.driver 未注册");
+      if (hasCanMotor && (doc.can.driver == null || !allowedDrivers.includes(String(doc.can.driver)))) errors.push("can.driver 未注册");
       const tx = doc.can.tx_pin == null ? "" : String(doc.can.tx_pin).toUpperCase();
       const rx = doc.can.rx_pin == null ? "" : String(doc.can.rx_pin).toUpperCase();
       if (hasCanMotor) {
