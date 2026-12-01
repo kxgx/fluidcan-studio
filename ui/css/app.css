@@ -519,3 +519,28 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;p
   }
 }
 
+
+/* Visual config editor */
+.cfg-visual { margin-bottom: 10px; }
+.cfg-visual-body { display: grid; gap: 10px; }
+.cfg-axis { border: 1px solid var(--line); border-radius: 8px; padding: 9px; background: rgba(13, 22, 32, .45); }
+.cfg-axis-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 7px; }
+.cfg-axis-title b { font-size: 14px; }
+.cfg-chip { font-size: 11px; color: var(--dim); border: 1px solid var(--line); border-radius: 99px; padding: 2px 8px; }
+.cfg-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px 10px; }
+.cfg-field { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.cfg-field-label { font-size: 12px; color: var(--dim); white-space: nowrap; }
+.cfg-field input, .cfg-field select { width: 100%; min-width: 0; padding: 5px 7px; font-size: 12px; }
+.cfg-field input[type="checkbox"] { width: auto; min-width: 18px; height: 18px; }
+.cfg-unit { font-size: 11px; color: var(--dim); white-space: nowrap; }
+.cfg-subblock { margin-top: 8px; padding-top: 7px; border-top: 1px dashed var(--line); }
+.cfg-subtitle { font-size: 12px; color: var(--acc2); margin-bottom: 5px; }
+@media (max-width: 600px) {
+  .cfg-axis { padding: 7px; }
+  .cfg-grid { grid-template-columns: 1fr 1fr; gap: 5px 7px; }
+  .cfg-field-label { font-size: 11px; }
+  .cfg-field input, .cfg-field select { font-size: 11px; }
+  .cfg-visual .row { align-items: center; }
+}
+
+.cfg-warn { margin-top: 5px; font-size: 11px; color: var(--warn); }

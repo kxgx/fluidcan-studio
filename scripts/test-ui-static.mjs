@@ -13,7 +13,7 @@ const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
 for (const id of ids) {
   assert.equal(ids.filter((x) => x === id).length, 1, `duplicate id ${id}`);
 }
-for (const id of ["dualYBox", "dualYMsg", "driverTable", "fwDetailBox", "fwDriverTable", "fwRaw", "view-can", "dpadEnable", "dpadWasd", "dpadZ", "dpadFeed", "dpadFeedValue", "dpadMaxFeed", "dpadFieldset", "dpadPad", "virtualStick", "stickKnob", "dpadStatus", "gamepadStatus", "appVersion"]) {
+for (const id of ["dualYBox", "dualYMsg", "driverTable", "fwDetailBox", "fwDriverTable", "fwRaw", "view-can", "cfgVisualBody", "cfgVisualMsg", "dpadEnable", "dpadWasd", "dpadZ", "dpadFeed", "dpadFeedValue", "dpadMaxFeed", "dpadFieldset", "dpadPad", "virtualStick", "stickKnob", "dpadStatus", "gamepadStatus", "appVersion"]) {
   assert.ok(ids.includes(id), `missing id ${id}`);
 }
 
@@ -297,6 +297,8 @@ console.log("static UI tests: PASS");
   assert.ok(css.includes("@media (orientation: landscape) and (max-height: 600px)"), "landscape CSS missing");
   assert.ok(css.includes("@media (orientation: portrait) and (max-width: 900px)"), "portrait CSS missing");
   const html = fs.readFileSync(path.join(root, "ui/index.html"), "utf8");
+  assert.ok(html.includes("refreshConfigEditor()") && html.includes("cfgVisualBody"), "visual config editor wiring missing");
+  assert.ok(html.includes("downloadConfig()"), "config backup button missing");
   assert.ok(html.includes("control-main") && html.includes("control-dpad"), "control cards need mobile classes");
   assert.ok(html.includes('class="hdr-status"'), "header status group missing");
   assert.ok(html.includes("lumenG28("), "Lumen G28 wiring missing");

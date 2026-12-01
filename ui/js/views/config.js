@@ -1,5 +1,6 @@
 import { currentHttpBase, currentMode, currentSerial, getDeviceConfig, httpPut } from "../core/transport.js";
 import { patch } from "../core/store.js";
+import { renderVisualConfig, validateConfigYaml } from "./config-editor.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -8,6 +9,8 @@ const $ = (id) => document.getElementById(id);
 // YAML (serde_yaml accepts a bare scalar) and overwrite config.yaml.
 let configLoaded = false;
 let configLoadedFor = "";
+let lastLoadedYaml = "";
+let lastBackupYaml = "";
 
 function currentLinkKey() {
   const mode = currentMode();
@@ -19,8 +22,11 @@ function currentLinkKey() {
 export function resetConfigState() {
   configLoaded = false;
   configLoadedFor = "";
+  lastLoadedYaml = "";
+  lastBackupYaml = "";
   const text = $("configText");
   if (text) text.value = "";
+  renderVisualConfig("");
   const msg = $("cfgMsg");
   if (msg) msg.textContent = "--";
 }
@@ -37,14 +43,39 @@ export async function loadConfig() {
       throw new Error("设备已切换，请重新读取配置");
     }
     $("configText").value = yaml;
+    renderVisualConfig(yaml);
     configLoaded = true;
     configLoadedFor = expectedLink;
+    lastLoadedYaml = yaml;
+    lastBackupYaml = "";
     $("cfgMsg").textContent = `已读取 ${yaml.length} 字节`;
     return j;
   } catch (e) {
     $("cfgMsg").textContent = "读取失败";
     throw e;
   }
+}
+
+export function downloadConfig() {
+  // Prefer the snapshot read from the device: after visual edits the textarea
+  // contains the draft, while the overwrite confirmation asks the user to back
+  // up the config that is currently on the device.
+  const yaml = lastLoadedYaml || $("configText")?.value || "";
+  if (!yaml.trim()) {
+    $("cfgMsg").textContent = "没有可下载的配置";
+    throw new Error("没有可下载的配置");
+  }
+  const blob = new Blob([yaml], { type: "application/yaml;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `config-device-${new Date().toISOString().replace(/[:.]/g, "-")}.yaml`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+  lastBackupYaml = lastLoadedYaml || yaml;
+  $("cfgMsg").textContent = "设备当前配置已下载备份（不含未上传修改）";
 }
 
 export async function saveConfig() {
@@ -64,6 +95,27 @@ export async function saveConfig() {
     $("cfgMsg").textContent = "未读取到有效配置，已拒绝上传";
     throw new Error("未读取到有效配置，已拒绝上传");
   }
+  const validation = validateConfigYaml(yaml);
+  if (!validation.ok) {
+    const message = "配置校验失败：" + validation.errors.join("；");
+    $("cfgMsg").textContent = message;
+    throw new Error(message);
+  }
+  if (lastLoadedYaml && yaml !== lastLoadedYaml) {
+    if (lastBackupYaml !== lastLoadedYaml) {
+      const message = "配置已修改，请先点“下载设备配置备份”保存即将被覆盖的配置";
+      $("cfgMsg").textContent = message;
+      throw new Error(message);
+    }
+    if (!window.confirm("配置已修改并已下载设备配置备份。确认覆盖设备配置？")) {
+      $("cfgMsg").textContent = "已取消上传";
+      throw new Error("已取消上传");
+    }
+  }
+  if (/write_microsteps:\s*true/i.test(yaml) && !window.confirm("配置包含 write_microsteps: true，会持久写入驱动器 NVRAM。确认上传？")) {
+    $("cfgMsg").textContent = "已取消上传";
+    throw new Error("已取消上传");
+  }
   $("cfgMsg").textContent = "上传中...";
   try {
     const j = await httpPut("/config", { yaml, expected_base: expectedBase });
@@ -73,6 +125,8 @@ export async function saveConfig() {
     patch({ driverLayout: null, lumenConfigured: false });
     configLoaded = false;
     configLoadedFor = "";
+    lastLoadedYaml = yaml;
+    lastBackupYaml = "";
     $("cfgMsg").textContent = "上传成功，请重启并重新读取配置后再执行 G28";
     return j;
   } catch (e) {

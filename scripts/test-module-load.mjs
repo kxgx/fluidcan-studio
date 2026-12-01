@@ -7,6 +7,7 @@ const modules = [
   "../ui/js/core/drivers.js",
   "../ui/js/core/gamepad-source.js",
   "../ui/js/views/dpad.js",
+  "../ui/js/views/config-editor.js",
 ];
 for (const path of modules) {
   const mod = await import(path);

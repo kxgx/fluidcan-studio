@@ -9,7 +9,10 @@
 import { motorDriverEntry, normalizeProtocol, protocolLabel } from "./drivers.js";
 
 function scalar(value) {
-  const text = value.trim();
+  let text = value.trim();
+  // FluidNC accepts inline comments; they are not part of the scalar value.
+  const hash = text.indexOf("#");
+  if (hash >= 0) text = text.slice(0, hash).trim();
   if (text === "true") return true;
   if (text === "false") return false;
   if (text === "null" || text === "~") return null;
@@ -35,10 +38,15 @@ export function parseConfigMap(yaml) {
     while (stack.length && stack[stack.length - 1].indent >= indent) stack.pop();
     const parent = stack.length ? stack[stack.length - 1].node : root;
     const tail = match[3] == null ? "" : match[3].trim();
-    if (tail === "") {
+    const valueText = tail.split("#")[0].trim();
+    if (valueText === "") {
       const node = {};
       parent[key] = node;
       stack.push({ indent, node });
+    } else if (valueText === "{}") {
+      parent[key] = {};
+    } else if (valueText === "[]") {
+      parent[key] = [];
     } else {
       parent[key] = scalar(tail);
     }

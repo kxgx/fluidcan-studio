@@ -3,7 +3,8 @@ import { patch, state } from "./core/store.js";
 import { refreshStatus, refreshCanData, refreshFirmwareInBackground, resetOverviewPanels } from "./views/overview.js";
 import { runCanCommand } from "./views/can.js";
 import { clearLog, jog, log, sendCommand, sendConsole, sendQuick, zeroAll, zeroAxis, zeroDriverAll, zeroDriverAxis } from "./views/control.js";
-import { loadConfig, resetConfigState, saveConfig } from "./views/config.js";
+import { downloadConfig, loadConfig, resetConfigState, saveConfig } from "./views/config.js";
+import { initConfigEditor, refreshConfigEditor } from "./views/config-editor.js";
 import * as install from "./views/install.js";
 import { loadCanConfig, openConfigEditor } from "./views/dual-y.js";
 import { resolveConnectTarget, scanMessage, scannedAddress } from "./core/session.js";
@@ -531,6 +532,7 @@ async function run(kind, fn) {
 
 async function boot() {
   initDirectionControls();
+  initConfigEditor();
   $("clock").textContent = new Date().toLocaleString();
   setInterval(() => {
     $("clock").textContent = new Date().toLocaleString();
@@ -631,6 +633,8 @@ Object.assign(window, {
   lumenG28: (axes) => run("lumen", () => lumenG28(axes)),
   loadConfig: () => run("config", loadConfig),
   saveConfig: () => run("config", saveConfig),
+  downloadConfig: () => run("config", downloadConfig),
+  refreshConfigEditor,
   loadCanConfig: () => run("can", loadCanConfig),
   openConfigEditor,
   refreshRemote: () => run("install", install.refreshRemote),
