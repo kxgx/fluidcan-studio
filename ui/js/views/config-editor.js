@@ -279,19 +279,19 @@ function renderAxis(body, doc, yaml, axisKey) {
   title.appendChild(summary);
   card.appendChild(title);
   const derived = deriveAxis(node, axisKey);
-  const hasAnyMechanics = node.full_steps_per_rev != null || node.microsteps != null || node.distance_per_rev != null;
+  const hasAnyMechanics = num(node.full_steps_per_rev) > 0 || num(node.microsteps) > 0 || num(node.distance_per_rev) > 0;
   if (hasAnyMechanics && !derived.mechanicsComplete) {
     card.appendChild(el("div", "cfg-warn", "机械参数不完整：整步/圈、细分、每圈行程必须同时配置，或显式配置 steps_per_mm。"));
   }
 
   const grid = el("div", "cfg-grid");
-  grid.appendChild(field("整步/圈", `axes.${axisKey}.full_steps_per_rev`, node.full_steps_per_rev, "number", { min: 1, max: 10000, step: 1 }));
-  grid.appendChild(field("细分", `axes.${axisKey}.microsteps`, node.microsteps, "number", { min: 1, max: 256, step: 1 }));
-  grid.appendChild(field(rotary ? "每圈角度" : "每圈行程", `axes.${axisKey}.distance_per_rev`, node.distance_per_rev, "number", { unit: rotary ? "°" : "mm", min: 0.001, max: 1000000, step: "any" }));
+  grid.appendChild(field("整步/圈", `axes.${axisKey}.full_steps_per_rev`, node.full_steps_per_rev, "number", { min: 0, max: 10000, step: 1 }));
+  grid.appendChild(field("细分", `axes.${axisKey}.microsteps`, node.microsteps, "number", { min: 0, max: 256, step: 1 }));
+  grid.appendChild(field(rotary ? "每圈角度" : "每圈行程", `axes.${axisKey}.distance_per_rev`, node.distance_per_rev, "number", { unit: rotary ? "°" : "mm", min: 0, max: 1000000, step: "any" }));
   const speedKey = rotary
     ? (num(node.max_speed_deg_per_min) > 0 ? "max_speed_deg_per_min" : "max_rate_mm_per_min")
     : (num(node.max_speed_mm_per_min) > 0 ? "max_speed_mm_per_min" : "max_rate_mm_per_min");
-  grid.appendChild(field("最高速度", `axes.${axisKey}.${speedKey}`, node[speedKey], "number", { unit: rotary ? "°/min" : "mm/min", min: 0.001, max: 250000, step: "any" }));
+  grid.appendChild(field("最高速度", `axes.${axisKey}.${speedKey}`, node[speedKey], "number", { unit: rotary ? "°/min" : "mm/min", min: speedKey === "max_rate_mm_per_min" ? 0.001 : 0, max: 250000, step: "any" }));
   grid.appendChild(field("加速度", `axes.${axisKey}.${rotary ? "acceleration_deg_per_sec2" : "acceleration_mm_per_sec2"}`, node[rotary ? "acceleration_deg_per_sec2" : "acceleration_mm_per_sec2"], "number", { unit: rotary ? "°/s²" : "mm/s²", min: rotary ? 0 : 0.001, max: 100000, step: "any" }));
   grid.appendChild(field("最大行程", `axes.${axisKey}.max_travel_mm`, node.max_travel_mm, "number", { unit: rotary ? "°" : "mm", min: 0.1, max: 10000000, step: "any" }));
   grid.appendChild(field("启用软限位", `axes.${axisKey}.soft_limits`, node.soft_limits, "checkbox"));
@@ -503,7 +503,25 @@ export function validateConfigYaml(yaml) {
             errors.push(`${key}.motor${index} CAN 地址必须在 1..16`);
           }
           if (motor.pulloff_mm != null && (num(motor.pulloff_mm) < 0.1 || num(motor.pulloff_mm) > 100000)) errors.push(`${key}.motor${index}.pulloff_mm 超出范围`);
-          if (motor.pd42s1 && motor.pd42s1.block_targets === true) errors.push(`${key}.motor${index}.pd42s1.block_targets 必须关闭`);
+          const pd = motor.pd42s1;
+          if (pd && typeof pd === "object") {
+            const fields = { sync_group: [0,255], counts_per_step: [0.000001,1000000], speed_rpm: [1,6000], accel: [0,200], update_ms: [2,1000], status_poll_ms: [0,60000], max_torque_ma: [-1,3000], position_pid_p: [-1,1000000], position_pid_i: [-1,1000000], position_pid_d: [-1,1000000] };
+            for (const [field, [min, max]] of Object.entries(fields)) {
+              if (pd[field] == null) continue;
+              const value = num(pd[field]);
+              if (value == null || value < min || value > max) errors.push(`${key}.motor${index}.pd42s1.${field} 超出范围`);
+            }
+            if (pd.block_targets === true) errors.push(`${key}.motor${index}.pd42s1.block_targets 必须关闭`);
+          }
+          const co = motor.canopen;
+          if (co && typeof co === "object") {
+            const fields = { node_id: [0,16], counts_per_step: [0.000001,1000000], counts_per_rev: [1,1000000], update_ms: [2,1000], status_poll_ms: [0,60000], speed_rpm: [0,6000], controlword_index: [0,65535], statusword_index: [0,65535], mode_index: [0,65535], target_position_index: [0,65535], actual_position_index: [0,65535], sdo_request_cobid: [0,2047], sdo_response_cobid: [0,2047] };
+            for (const [field, [min, max]] of Object.entries(fields)) {
+              if (co[field] == null) continue;
+              const value = num(co[field]);
+              if (value == null || value < min || value > max) errors.push(`${key}.motor${index}.canopen.${field} 超出范围`);
+            }
+          }
         }
       }
     }

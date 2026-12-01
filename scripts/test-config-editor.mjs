@@ -148,4 +148,15 @@ assert.equal(validateConfigYaml("board: x\naxes:\n  a:\n    full_steps_per_rev: 
 // A can section without CAN motors does not require pins.
 assert.equal(validateConfigYaml("board: x\ncan: {}\naxes:\n  x:\n    steps_per_mm: 320\n").ok, true);
 
+// Firmware min=0 means "not supplied" for these mechanics/speed fields.
+const zeroFields = "board: x\naxes:\n  x:\n    full_steps_per_rev: 0\n    microsteps: 0\n    distance_per_rev: 0\n    max_speed_mm_per_min: 0\n    steps_per_mm: 320\n";
+assert.equal(validateConfigYaml(zeroFields).ok, true);
+// PD42S1 raw ranges are validated even though the visual form only edits address/direction.
+const pdBase = "board: x\ncan:\n  driver: pd42s1\n  baud: 500000\n  rx_pin: gpio.15\n  tx_pin: gpio.16\naxes:\n  x:\n    steps_per_mm: 320\n    max_rate_mm_per_min: 800\n    max_travel_mm: 428\n    motor0:\n      pulloff_mm: 5\n      pd42s1:\n        address: 1\n        speed_rpm: 20\n        accel: 50\n        update_ms: 10\n        status_poll_ms: 1000\n        sync_group: 0\n";
+assert.equal(validateConfigYaml(pdBase).ok, true);
+assert.equal(validateConfigYaml(pdBase.replace("speed_rpm: 20", "speed_rpm: 0")).ok, false);
+assert.equal(validateConfigYaml(pdBase.replace("accel: 50", "accel: 201")).ok, false);
+assert.equal(validateConfigYaml(pdBase.replace("sync_group: 0", "sync_group: 256")).ok, false);
+assert.equal(validateConfigYaml(pdBase.replace("status_poll_ms: 1000", "status_poll_ms: 60001")).ok, false);
+
 console.log("config editor tests: PASS");
