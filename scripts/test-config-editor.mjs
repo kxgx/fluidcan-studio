@@ -132,4 +132,20 @@ assert.equal(validateConfigYaml(zdt.replace("max_travel_mm: 428", "max_travel_mm
 assert.equal(validateConfigYaml(zdt.replace("  baud: 500000", "  driver: bogus\n  baud: 500000")).ok, false);
 assert.equal(validateConfigYaml(zdt.replace("    homing:\n      cycle: 1", "    homing:\n      cycle: 10")).ok, false);
 
+// ZDT enum/counts validation and can-section requirements.
+const zdtFull = "board: x\ncan:\n  driver: zdt\n  baud: 500000\n  rx_pin: gpio.15\n  tx_pin: gpio.16\naxes:\n  x:\n    full_steps_per_rev: 200\n    microsteps: 256\n    distance_per_rev: 40\n    max_speed_mm_per_min: 3000\n    acceleration_mm_per_sec2: 1000\n    max_travel_mm: 428\n    homing:\n      cycle: 1\n    motor0:\n      pulloff_mm: 5\n      zdt:\n        address: 1\n        speed_rpm: 80\n";
+assert.equal(validateConfigYaml(zdtFull).ok, true);
+assert.equal(validateConfigYaml(zdtFull.replace("        speed_rpm: 80", "        speed_rpm: 80\n        counts_per_step: 2")).ok, false);
+assert.equal(validateConfigYaml(zdtFull.replace("        speed_rpm: 80", "        speed_rpm: 80\n        counts_per_rev: 2000000")).ok, false);
+assert.equal(validateConfigYaml(zdtFull.replace("        speed_rpm: 80", "        speed_rpm: 80\n        speed_margin_pct: 200")).ok, false);
+assert.equal(validateConfigYaml(zdtFull.replace("        speed_rpm: 80", "        speed_rpm: 80\n        speed_source: bogus")).ok, false);
+assert.equal(validateConfigYaml(zdtFull.replace("        speed_rpm: 80", "        speed_rpm: 80\n        firmware: bogus")).ok, false);
+assert.equal(validateConfigYaml(zdtFull.replace("        speed_rpm: 80", "        speed_rpm: 80\n        mode: bogus")).ok, false);
+assert.equal(validateConfigYaml(zdtFull.replace("        speed_rpm: 80", "        speed_rpm: 80\n        checksum: bogus")).ok, false);
+assert.equal(validateConfigYaml(zdtFull.replace("can:\n  driver: zdt\n  baud: 500000\n  rx_pin: gpio.15\n  tx_pin: gpio.16\n", "")).ok, false);
+// A rotary acceleration of 0 means "not supplied" and is legal.
+assert.equal(validateConfigYaml("board: x\naxes:\n  a:\n    full_steps_per_rev: 200\n    microsteps: 256\n    acceleration_deg_per_sec2: 0\n").ok, true);
+// A can section without CAN motors does not require pins.
+assert.equal(validateConfigYaml("board: x\ncan: {}\naxes:\n  x:\n    steps_per_mm: 320\n").ok, true);
+
 console.log("config editor tests: PASS");

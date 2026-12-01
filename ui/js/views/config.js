@@ -65,6 +65,18 @@ export function downloadConfig() {
     $("cfgMsg").textContent = "没有可下载的配置";
     throw new Error("没有可下载的配置");
   }
+  // Persist a copy before relying on the download anchor.  This also works on
+  // desktop WebViews where anchor downloads may not reach the filesystem.
+  try {
+    localStorage.setItem("fluidcan.config.deviceBackup", JSON.stringify({
+      yaml,
+      savedAt: new Date().toISOString(),
+      source: currentHttpBase() || currentSerial() || "unknown",
+    }));
+  } catch (e) {
+    $("cfgMsg").textContent = "备份写入失败，已拒绝上传";
+    throw new Error("备份写入失败");
+  }
   const blob = new Blob([yaml], { type: "application/yaml;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
