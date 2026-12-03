@@ -1,14 +1,12 @@
 # FluidCAN Studio
 
+[![最新发行版](https://img.shields.io/github/v/release/kxgx/fluidcan-studio?label=最新发行版&color=blue)](https://github.com/kxgx/fluidcan-studio/releases/latest)
+
 Rust + Tauri 的 FluidNC CAN 调试、控制、配置与固件安装工具，面向 ESP32-S3 + 通用 CAN 电机控制板（PD42S1 / ZDT / CANopen）。
 
 界面是网页样式：Tauri 原生窗口加载同一套 HTML/CSS/JS，桌面 GUI 和 Web 远程模式共用同一套 Rust 后端与前端资源。
 
 ![桌面 GUI](docs/gui.png)
-
-[![最新发行版](https://img.shields.io/github/v/release/kxgx/fluidcan-studio?label=最新发行版&color=blue)](https://github.com/kxgx/fluidcan-studio/releases/latest)
-
-> 版本号以 GitHub Releases 为准，不在 README 手写；离线时 badge 可能不显示。
 
 ## 功能
 
