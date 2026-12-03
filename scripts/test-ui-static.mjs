@@ -139,7 +139,7 @@ assert.ok(app.includes('replace(/^Error:\\s*/, "")'), "run() must strip the Erro
 const runBody = functionBody(app, "run");
 assert.ok(runBody.includes('log(message, "err")'), "run() must log the prefix-free message");
 assert.ok(!runBody.includes('log(String(e)'), "run() must not log the raw Error string");
-assert.ok(html.includes('placeholder="点击“读取配置”'), "config textarea must use a placeholder");
+assert.ok(html.includes('placeholder="点击“读取设备配置”'), "config textarea must use a placeholder");
 assert.ok(!html.includes(">点击“读取配置”</textarea>"), "config textarea must not start with baked-in text");
 // B10: version display must handle the real "FluidNC can-vX.Y.Z" banner.
 assert.ok(overview.includes("can-v[\\d]"), "firmware version regex must match can-v banners");
@@ -299,6 +299,8 @@ console.log("static UI tests: PASS");
   const html = fs.readFileSync(path.join(root, "ui/index.html"), "utf8");
   assert.ok(html.includes("refreshConfigEditor()") && html.includes("cfgVisualBody"), "visual config editor wiring missing");
   assert.ok(html.includes("downloadConfig()"), "config backup button missing");
+  assert.ok(html.includes("restoreConfigBackup()"), "config restore backup button missing");
+  assert.ok(html.includes("restoreConfigFile(event)"), "config backup file import missing");
   assert.ok(html.includes("control-main") && html.includes("control-dpad"), "control cards need mobile classes");
   assert.ok(html.includes('class="hdr-status"'), "header status group missing");
   assert.ok(html.includes("lumenG28("), "Lumen G28 wiring missing");

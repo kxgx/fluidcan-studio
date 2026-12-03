@@ -6,7 +6,7 @@ Rust + Tauri 的 FluidNC CAN 调试、控制、配置与固件安装工具，面
 
 ![桌面 GUI](docs/gui.png)
 
-当前版本：`studio-v0.9.3`
+当前版本：`studio-v0.9.4`
 
 ## 功能
 
@@ -20,6 +20,7 @@ Rust + Tauri 的 FluidNC CAN 调试、控制、配置与固件安装工具，面
 - CAN 配置面板：只读解析 config.yaml，按 can.driver 和每轴 motorN 的 pd42s1/zdt/canopen 块显示地址、协议字段、方向、速度/加速度/更新周期；警告协议混用、地址重复和方向不一致
 - 运动控制：点动、回零、解锁、使能/失能、工作坐标清零（G10 L20 P1）和驱动零位（$CANZero，按驱动协议清位置基准后自动坐标零）、任意命令；轴列表和 $CANZero 地址由 config.yaml 生成
 - **可视化配置编辑**：Studio 配置页可直接编辑 CAN/轴/回零/限位/ZDT 常用字段，实时显示 steps/单位与理论 RPM，修改会原地同步回 YAML 并保留注释和未知字段
+- **机器参数配置**：按整步/细分/行程、同步带节距×齿数或 A/B 齿轮齿数换算每圈角度；RPM→最高速度；支持下载 YAML 备份文件并导入恢复；
 - **共享运动控制面板**：运动控制卡片只保留一份 DOM，在运动控制页与 Lumen 测试区之间切换复用；软件不再用软限位/位置下限拦截点动，限位交给固件
 - **LumenPnP 页**：只读兼容测试、VAC1/VAC2 M260/M261 真空读取、P0-P3 泵阀确认开关、M150 灯光、X/Y/Z/A/B 相对点动、G28 全部/单轴回零测试（需要 `can-v0.2.36+` 且 config.yaml 含 `lumen:` 段；否则拒绝）
 - **移动端竖屏/横屏**：不锁定方向；顶部按连接/扫描分组换行，竖屏导航两行、卡片单列、方向键首屏优先；横屏保持可读双栏/窄屏单列，全视图无横向页面溢出
@@ -179,8 +180,8 @@ dist/FluidCAN-Studio-android-arm64.apk
 触发：
 
 ```powershell
-git tag studio-v0.9.3
-git push origin studio-v0.9.3
+git tag studio-v0.9.4
+git push origin studio-v0.9.4
 ```
 
 依赖的 Actions 使用当前最新大版本，包括：

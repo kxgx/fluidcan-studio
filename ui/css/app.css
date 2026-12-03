@@ -544,3 +544,12 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;p
 }
 
 .cfg-warn { margin-top: 5px; font-size: 11px; color: var(--warn); }
+
+.cfg-calc { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:7px; padding:6px; border:1px dashed var(--line); border-radius:7px; }
+.cfg-calc-title { font-size:11px; color:var(--acc2); }
+.cfg-calc input { width:105px; padding:4px 6px; font-size:11px; }
+.cfg-calc button { padding:4px 7px; font-size:11px; }
+.cfg-calc-result { font-size:11px; color:var(--dim); }
+details.cfg-subblock summary { cursor:pointer; }
+details.cfg-subblock summary::marker { color:var(--acc2); }
+@media (max-width:600px) { .cfg-calc input { width:92px; } }

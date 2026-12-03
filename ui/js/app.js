@@ -3,7 +3,7 @@ import { patch, state } from "./core/store.js";
 import { refreshStatus, refreshCanData, refreshFirmwareInBackground, resetOverviewPanels } from "./views/overview.js";
 import { runCanCommand } from "./views/can.js";
 import { clearLog, jog, log, sendCommand, sendConsole, sendQuick, zeroAll, zeroAxis, zeroDriverAll, zeroDriverAxis } from "./views/control.js";
-import { downloadConfig, loadConfig, resetConfigState, saveConfig } from "./views/config.js";
+import { downloadConfig, loadConfig, resetConfigState, restoreConfigBackup, restoreConfigFile, saveConfig } from "./views/config.js";
 import { initConfigEditor, refreshConfigEditor } from "./views/config-editor.js";
 import * as install from "./views/install.js";
 import { loadCanConfig, openConfigEditor } from "./views/dual-y.js";
@@ -634,6 +634,8 @@ Object.assign(window, {
   loadConfig: () => run("config", loadConfig),
   saveConfig: () => run("config", saveConfig),
   downloadConfig: () => run("config", downloadConfig),
+  restoreConfigBackup: () => run("config", restoreConfigBackup),
+  restoreConfigFile: (event) => run("config", () => restoreConfigFile(event)),
   refreshConfigEditor,
   loadCanConfig: () => run("can", loadCanConfig),
   openConfigEditor,

@@ -11,6 +11,31 @@ let configLoaded = false;
 let configLoadedFor = "";
 let lastLoadedYaml = "";
 let lastBackupYaml = "";
+const BACKUP_KEY = "fluidcan.config.deviceBackup";
+
+function saveBackup(yaml) {
+  try {
+    localStorage.setItem(BACKUP_KEY, JSON.stringify({
+      yaml,
+      savedAt: new Date().toISOString(),
+      source: currentHttpBase() || currentSerial() || "unknown",
+    }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function readBackup() {
+  try {
+    const raw = localStorage.getItem(BACKUP_KEY);
+    if (!raw) return null;
+    const data = JSON.parse(raw);
+    return data && typeof data.yaml === "string" && data.yaml.trim() ? data : null;
+  } catch {
+    return null;
+  }
+}
 
 function currentLinkKey() {
   const mode = currentMode();
@@ -48,6 +73,7 @@ export async function loadConfig() {
     configLoadedFor = expectedLink;
     lastLoadedYaml = yaml;
     lastBackupYaml = "";
+    saveBackup(yaml);
     $("cfgMsg").textContent = `已读取 ${yaml.length} 字节`;
     return j;
   } catch (e) {
@@ -67,13 +93,7 @@ export function downloadConfig() {
   }
   // Persist a copy before relying on the download anchor.  This also works on
   // desktop WebViews where anchor downloads may not reach the filesystem.
-  try {
-    localStorage.setItem("fluidcan.config.deviceBackup", JSON.stringify({
-      yaml,
-      savedAt: new Date().toISOString(),
-      source: currentHttpBase() || currentSerial() || "unknown",
-    }));
-  } catch (e) {
+  if (!saveBackup(yaml)) {
     $("cfgMsg").textContent = "备份写入失败，已拒绝上传";
     throw new Error("备份写入失败");
   }
@@ -88,6 +108,39 @@ export function downloadConfig() {
   URL.revokeObjectURL(url);
   lastBackupYaml = lastLoadedYaml || yaml;
   $("cfgMsg").textContent = "设备当前配置已下载备份（不含未上传修改）";
+}
+
+export function restoreConfigBackup() {
+  if (!configLoaded || !configLoadedFor || currentLinkKey() !== configLoadedFor) {
+    $("cfgMsg").textContent = "请先读取当前设备配置，再恢复备份";
+    throw new Error("请先读取当前设备配置");
+  }
+  const backup = readBackup();
+  if (!backup) {
+    $("cfgMsg").textContent = "没有可恢复的备份";
+    throw new Error("没有可恢复的备份");
+  }
+  $("configText").value = backup.yaml;
+  renderVisualConfig(backup.yaml);
+  $("cfgMsg").textContent = "已恢复会话备份到编辑器，未上传";
+}
+
+export async function restoreConfigFile(event) {
+  if (!configLoaded || !configLoadedFor || currentLinkKey() !== configLoadedFor) {
+    $("cfgMsg").textContent = "请先读取当前设备配置，再导入备份";
+    throw new Error("请先读取当前设备配置");
+  }
+  const file = event?.target?.files?.[0];
+  if (!file) return;
+  const yaml = await file.text();
+  if (!yaml.trim()) {
+    $("cfgMsg").textContent = "备份文件为空";
+    throw new Error("备份文件为空");
+  }
+  $("configText").value = yaml;
+  renderVisualConfig(yaml);
+  event.target.value = "";
+  $("cfgMsg").textContent = "备份已导入编辑器，未上传；上传前请先下载当前设备配置";
 }
 
 export async function saveConfig() {
@@ -115,7 +168,7 @@ export async function saveConfig() {
   }
   if (lastLoadedYaml && yaml !== lastLoadedYaml) {
     if (lastBackupYaml !== lastLoadedYaml) {
-      const message = "配置已修改，请先点“下载设备配置备份”保存即将被覆盖的配置";
+      const message = "配置已修改，请先点“下载备份”保存当前设备配置";
       $("cfgMsg").textContent = message;
       throw new Error(message);
     }

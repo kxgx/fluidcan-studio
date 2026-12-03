@@ -228,13 +228,13 @@
   </section>
 
   <section id="view-config" class="view">
-    <h1>配置</h1><div class="sub">读取/编辑 config.yaml；上传后重启</div>
-    <div class="row"><button class="primary" onclick="loadConfig()">读取配置</button><button onclick="saveConfig()">上传配置</button><button onclick="downloadConfig()">下载设备配置备份</button><button onclick="sendCmd('[ESP444]RESTART')">重启控制器</button><span id="cfgMsg" class="pill">--</span></div>
+    <h1>机器配置</h1><div class="sub">先读取设备配置；按实际机器参数修改，上传后重启</div>
+    <div class="row"><button class="primary" onclick="loadConfig()">读取设备配置</button><button onclick="saveConfig()">上传到设备</button><button onclick="downloadConfig()">下载备份</button><button onclick="restoreConfigBackup()">恢复会话备份</button><button onclick="document.getElementById('configRestoreFile').click()">导入备份文件</button><input id="configRestoreFile" type="file" accept=".yaml,.yml,text/yaml" style="display:none" onchange="restoreConfigFile(event)"><button onclick="sendCmd('[ESP444]RESTART')">重启控制器</button><span id="cfgMsg" class="pill">--</span></div>
     <div class="card cfg-visual">
-    <div class="row"><h3>可视化配置</h3><button onclick="refreshConfigEditor()">从 YAML 刷新</button><span id="cfgVisualMsg" class="pill">--</span></div>
-    <div id="cfgVisualBody" class="cfg-visual-body"><span class="muted">先读取设备配置，再使用可视化编辑。</span></div>
+    <div class="row"><h3>机器参数</h3><div class="sub">只填实际硬件参数，steps/mm 和 RPM 自动换算；高级参数在下方原始 YAML</div><button onclick="refreshConfigEditor()">从 YAML 刷新</button><span id="cfgVisualMsg" class="pill">--</span></div>
+    <div id="cfgVisualBody" class="cfg-visual-body"><span class="muted">先读取设备配置。读取后这里会显示机器参数。</span></div>
   </div>
-  <textarea id="configText" class="code" spellcheck="false" placeholder="点击“读取配置”读取 config.yaml；未成功读取前不允许上传"></textarea>
+  <textarea id="configText" class="code" spellcheck="false" placeholder="点击“读取设备配置”读取 config.yaml；未成功读取前不允许上传"></textarea>
   </section>
 
   <section id="view-install" class="view">

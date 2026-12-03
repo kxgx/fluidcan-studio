@@ -269,6 +269,37 @@ function motorProtocol(motor) {
   return null;
 }
 
+function calcRow(axisKey, rotary) {
+  const row = el("div", "cfg-calc");
+  row.appendChild(el("span", "cfg-calc-title", "换算"));
+  if (!rotary) {
+    const pitch = el("input"); pitch.type = "number"; pitch.step = "any"; pitch.placeholder = "同步带节距 mm";
+    pitch.dataset.calc = "pitch"; pitch.dataset.calcAxis = axisKey;
+    const teeth = el("input"); teeth.type = "number"; teeth.step = "1"; teeth.placeholder = "同步轮齿数";
+    teeth.dataset.calc = "teeth"; teeth.dataset.calcAxis = axisKey;
+    const apply = el("button", "", "换算每圈行程");
+    apply.type = "button"; apply.dataset.calc = "belt"; apply.dataset.calcAxis = axisKey;
+    row.appendChild(pitch); row.appendChild(teeth); row.appendChild(apply);
+  } else {
+    const pinion = el("input"); pinion.type = "number"; pinion.step = "1"; pinion.placeholder = "主动齿轮齿数";
+    pinion.dataset.calc = "pinion"; pinion.dataset.calcAxis = axisKey;
+    const wheel = el("input"); wheel.type = "number"; wheel.step = "1"; wheel.placeholder = "从动齿轮齿数";
+    wheel.dataset.calc = "wheel"; wheel.dataset.calcAxis = axisKey;
+    const apply = el("button", "", "换算传动比/每圈角度");
+    apply.type = "button"; apply.dataset.calc = "gear"; apply.dataset.calcAxis = axisKey;
+    row.appendChild(pinion); row.appendChild(wheel); row.appendChild(apply);
+    const result = el("span", "cfg-calc-result", "减速比 —");
+    result.dataset.gearResult = axisKey;
+    row.appendChild(result);
+  }
+  const rpm = el("input"); rpm.type = "number"; rpm.step = "any"; rpm.placeholder = "电机 RPM";
+  rpm.dataset.calc = "rpm"; rpm.dataset.calcAxis = axisKey;
+  const rpmApply = el("button", "", "换算最高速度");
+  rpmApply.type = "button"; rpmApply.dataset.calc = "rpmApply"; rpmApply.dataset.calcAxis = axisKey;
+  row.appendChild(rpm); row.appendChild(rpmApply);
+  return row;
+}
+
 function renderAxis(body, doc, yaml, axisKey) {
   const axes = doc.axes || {};
   const node = axes[axisKey] || {};
@@ -302,10 +333,11 @@ function renderAxis(body, doc, yaml, axisKey) {
   grid.appendChild(field("软限位下限", `axes.${axisKey}.soft_limit_min_mm`, node.soft_limit_min_mm, "number", { unit: "mm", min: -10000000, max: 10000000 }));
   grid.appendChild(field("软限位上限", `axes.${axisKey}.soft_limit_max_mm`, node.soft_limit_max_mm, "number", { unit: "mm", min: -10000000, max: 10000000 }));
   card.appendChild(grid);
+  card.appendChild(calcRow(axisKey, rotary));
 
   if (node.homing && typeof node.homing === "object") {
-    const homing = el("div", "cfg-subblock");
-    homing.appendChild(el("div", "cfg-subtitle", "回零"));
+    const homing = el("details", "cfg-subblock");
+    homing.appendChild(el("summary", "cfg-subtitle", "回零参数"));
     const hgrid = el("div", "cfg-grid");
     hgrid.appendChild(field("回零顺序", `axes.${axisKey}.homing.cycle`, node.homing.cycle, "number", { min: -1, max: 9, step: 1 }));
     hgrid.appendChild(field("正方向回零", `axes.${axisKey}.homing.positive_direction`, node.homing.positive_direction, "checkbox"));
@@ -318,8 +350,8 @@ function renderAxis(body, doc, yaml, axisKey) {
 
   for (const index of motorIndexes(node)) {
     const motor = node[`motor${index}`] || {};
-    const block = el("div", "cfg-subblock");
-    block.appendChild(el("div", "cfg-subtitle", `电机 ${index}`));
+    const block = el("details", "cfg-subblock");
+    block.appendChild(el("summary", "cfg-subtitle", `电机 ${index} / 限位 / 协议`));
     const mgrid = el("div", "cfg-grid");
     mgrid.appendChild(field("限位负", `axes.${axisKey}.motor${index}.limit_neg_pin`, motor.limit_neg_pin, "text", { placeholder: "NO_PIN" }));
     mgrid.appendChild(field("限位正", `axes.${axisKey}.motor${index}.limit_pos_pin`, motor.limit_pos_pin, "text", { placeholder: "NO_PIN" }));
@@ -599,6 +631,62 @@ export function refreshConfigEditor() {
   if (msg) msg.textContent = "已从当前 YAML 刷新可视化";
 }
 
+function handleCalcClick(event) {
+  const button = event.target && event.target.closest ? event.target.closest("[data-calc]") : null;
+  if (!button || button.tagName === "INPUT") return;
+  const kind = button.dataset.calc;
+  if (kind !== "belt" && kind !== "gear" && kind !== "rpmApply") return;
+  const axisKey = button.dataset.calcAxis;
+  const card = button.closest(".cfg-axis");
+  if (!card || !axisKey) return;
+  const textarea = $("configText");
+  if (!textarea) return;
+  const doc = parseConfigMap(textarea.value);
+  const node = doc.axes && doc.axes[axisKey] ? doc.axes[axisKey] : {};
+  const rotary = ROTARY.has(String(axisKey).toLowerCase());
+  const distanceInput = card.querySelector(`[data-path="axes.${axisKey}.distance_per_rev"]`);
+  const speedInput = card.querySelector(`[data-path^="axes.${axisKey}.max_speed"], [data-path^="axes.${axisKey}.max_rate"]`);
+  let distance = Number(distanceInput && distanceInput.value);
+  if (!(distance > 0)) distance = deriveAxis(node, axisKey).distance;
+  if (kind === "belt") {
+    const pitch = Number(card.querySelector('[data-calc="pitch"]')?.value);
+    const teeth = Number(card.querySelector('[data-calc="teeth"]')?.value);
+    if (!(pitch > 0 && teeth > 0)) {
+      $("cfgVisualMsg").textContent = "请填写同步带节距和齿数";
+      return;
+    }
+    distance = pitch * teeth;
+    textarea.value = setYamlValue(textarea.value, `axes.${axisKey}.distance_per_rev`, distance);
+    if (distanceInput) distanceInput.value = String(distance);
+  } else if (kind === "gear") {
+    const pinion = Number(card.querySelector('[data-calc="pinion"]')?.value);
+    const wheel = Number(card.querySelector('[data-calc="wheel"]')?.value);
+    if (!(pinion > 0 && wheel > 0)) {
+      $("cfgVisualMsg").textContent = "请填写主动/从动齿轮齿数";
+      return;
+    }
+    distance = 360 * pinion / wheel;
+    const ratio = wheel / pinion;
+    textarea.value = setYamlValue(textarea.value, `axes.${axisKey}.distance_per_rev`, distance);
+    if (distanceInput) distanceInput.value = String(distance);
+    const result = card.querySelector(`[data-gear-result="${axisKey}"]`);
+    if (result) result.textContent = `减速比 ${ratio.toFixed(3)}:1 · 每圈角度 ${distance.toFixed(3)}°`;
+  } else {
+    const rpm = Number(card.querySelector('[data-calc="rpm"]')?.value);
+    if (!(rpm > 0 && distance > 0)) {
+      $("cfgVisualMsg").textContent = "请先填写 RPM 和每圈行程";
+      return;
+    }
+    const value = rpm * distance;
+    const target = speedInput && speedInput.dataset.path ? speedInput.dataset.path : `axes.${axisKey}.${rotary ? "max_speed_deg_per_min" : "max_speed_mm_per_min"}`;
+    textarea.value = setYamlValue(textarea.value, target, value);
+    if (speedInput) speedInput.value = String(value);
+  }
+  const summary = card.querySelector("[data-summary]");
+  if (summary) summary.textContent = summaryText(parseConfigMap(textarea.value).axes?.[axisKey], axisKey);
+  $("cfgVisualMsg").textContent = "换算已写入 YAML，待上传配置";
+}
+
 function handleVisualInput(event) {
   const input = event.target;
   if (!input || !input.dataset || !input.dataset.path) return;
@@ -633,6 +721,7 @@ export function initConfigEditor() {
     body.dataset.bound = "1";
     body.addEventListener("input", handleVisualInput);
     body.addEventListener("change", handleVisualInput);
+    body.addEventListener("click", handleCalcClick);
   }
   const textarea = $("configText");
   if (textarea && textarea.dataset.visualBound !== "1") {
