@@ -6,7 +6,9 @@ Rust + Tauri 的 FluidNC CAN 调试、控制、配置与固件安装工具，面
 
 ![桌面 GUI](docs/gui.png)
 
-当前版本：`studio-v0.9.4`
+[![最新发行版](https://img.shields.io/github/v/release/kxgx/fluidcan-studio?label=最新发行版&color=blue)](https://github.com/kxgx/fluidcan-studio/releases/latest)
+
+> 版本号以 GitHub Releases 为准，不在 README 手写；离线时 badge 可能不显示。
 
 ## 功能
 
@@ -180,8 +182,9 @@ dist/FluidCAN-Studio-android-arm64.apk
 触发：
 
 ```powershell
-git tag studio-v0.9.4
-git push origin studio-v0.9.4
+VERSION=studio-vX.Y.Z  # 替换为本次发行 tag
+git tag "$VERSION"
+git push origin "$VERSION"
 ```
 
 依赖的 Actions 使用当前最新大版本，包括：
